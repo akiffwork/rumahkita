@@ -1,0 +1,1595 @@
+import { lite } from './config.js';
+// Rumah Kita keeps data in each family's Google Drive. The Firebase parts below stay switched off.
+const firebaseConfig = {}, HOUSEHOLD = '', googleClientId = '', vapidKey = '';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLS = ['members','chores','goals','cats','spend','bills','groceries','tax','settings','events','meals','dishes','lists','notes','extras','pocket','rewards','redeems','upkeep','trash','wishes'];
+const S = {}; COLS.forEach(c => S[c] = []);
+const mem = {};
+let db = null, mode = 'loading', loaded = false;
+const ui = { tab: 'home', money: 'budget', month: null, who: 'all', year: null, plan: 'calendar', chore: 'list', doneRange: 'today', house: 'repair', calMonth: null, day: null, week: 0 };
+const MEALS = [['b','Breakfast'],['l','Lunch'],['d','Dinner']];
+// Starter dish ideas (Malaysian home cooking). ingredients feed the grocery list.
+const STARTER = [
+ ['Nasi lemak','b','beras, santan, ikan bilis, kacang tanah, timun, telur, cili kering'],['Roti canai & dhal','b','roti canai sejuk beku, dhal, bawang'],
+ ['Mee goreng mamak','b','mee kuning, taugeh, tauhu, telur, sawi'],['Bihun goreng','b','bihun, sawi, telur, lobak merah'],
+ ['Roti bakar & telur separuh masak','b','roti, telur, kaya, mentega'],['Oat, pisang & susu','b','oat, pisang, susu'],
+ ['Bubur ayam','b','beras, ayam, halia, daun bawang'],['Lontong','b','nasi impit, santan, kubis, lobak merah, tempe'],
+ ['Ayam masak merah','ld','ayam, tomato, cili kering, bawang besar, serai'],['Ikan bakar & air asam','ld','ikan kembung, limau nipis, cili, bawang merah'],
+ ['Sup ayam & sayur','ld','ayam, lobak merah, kentang, saderi'],['Kari ayam','ld','ayam, serbuk kari, kentang, santan'],
+ ['Daging masak hitam','ld','daging, kicap manis, bawang besar, halia'],['Sayur campur','ld','brokoli, lobak merah, cendawan, sos tiram'],
+ ['Telur dadar & bayam','ld','telur, bayam, bawang putih'],['Asam pedas ikan','ld','ikan pari, asam keping, bendi, tomato, daun kesum'],
+ ['Nasi goreng kampung','ld','beras, ikan bilis, kangkung, telur, cili'],['Spaghetti bolognese','ld','spaghetti, daging kisar, sos tomato, bawang besar'],
+ ['Tomyam campur','ld','udang, sotong, pes tomyam, cendawan, serai'],['Udang masak lemak cili api','ld','udang, santan, kunyit, cili api'],
+ ['Chicken chop','ld','ayam, kentang, sos lada hitam, kobis'],['Ikan goreng kunyit & sayur','ld','ikan selar, kunyit, sawi']];
+const AISLE_WORDS = [['Meat & fish',/ayam|daging|ikan|udang|sotong|chicken/],['Dairy & eggs',/telur|susu|mentega|keju/],['Rice, dry & tins',/beras|mee|bihun|spaghetti|oat|kicap|santan|serbuk|pes|asam|sos|roti|kaya|kacang|nasi impit|tepung|gula|minyak/]];
+const aisleFor = n => (AISLE_WORDS.find(([a,re]) => re.test(n.toLowerCase())) || ['Produce'])[0];
+const COLORS = ['#c4704f','#6f9572','#d9a03f','#6f8fb5','#9b86bd','#d4849a','#5f9e98','#a09656'];
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const AISLES = ['Produce','Meat & fish','Dairy & eggs','Rice, dry & tins','Drinks & snacks','Household','Baby & kids','Other'];
+const KINDS = ['Bill','Loan','Insurance','Subscription','Rent','Saving','Other'];
+// Approximate LHDN personal relief caps (YA2025 list). Check hasil.gov.my before filing.
+const RELIEF = [
+ ['lifestyle','Lifestyle: books, phone, PC, internet',2500],['sports','Sports equipment, gym, classes',1000],
+ ['medself','Medical: self, spouse, child',10000],['medparent','Parents: medical and care',8000],
+ ['edu','Education fees (self)',7000],['childcare','Childcare / kindergarten fees',3000],
+ ['sspn','SSPN deposits (net)',8000],['breast','Breastfeeding equipment',1000],
+ ['epf','EPF and life insurance / takaful',7000],['eduins','Education and medical insurance',4000],
+ ['prs','PRS and deferred annuity',3000],['socso','SOCSO and EIS',350],['ev','EV charging, home composting',2500],
+ ['disab','Equipment for disabled family',6000],['donation','Donations, zakat, fitrah',0],['other','Other (keep for records)',0]];
+const RMAP = Object.fromEntries(RELIEF.map(r => [r[0], r]));
+
+/* ---------- dates & money ---------- */
+const iso = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+// Today's date in Malaysia, whatever the phone's time zone or locale.
+const today = () => { try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kuala_Lumpur', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date()).map(x => [x.type, x.value])); return p.year + '-' + p.month + '-' + p.day; } catch(e) { return iso(new Date()); } };
+const pd = s => { const [y,m,d] = String(s).split('-').map(Number); return new Date(y, (m||1)-1, d||1); };
+const ym = s => String(s).slice(0,7);
+const addDays = (s,n) => { const d = pd(s); d.setDate(d.getDate()+n); return iso(d); };
+const addMonths = (k,n) => { const [y,m] = k.split('-').map(Number); const d = new Date(y, m-1+n, 1); return iso(d).slice(0,7); };
+const daysIn = k => { const [y,m] = k.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const mLabel = k => pd(k+'-01').toLocaleDateString('en-MY',{month:'long',year:'numeric'});
+const dShort = s => pd(s).toLocaleDateString('en-MY',{day:'numeric',month:'short'});
+const diff = s => Math.round((pd(s) - pd(today()))/864e5);
+let hideMoney = false; try { hideMoney = localStorage.getItem('rk:hideMoney') === '1'; } catch(e) {}
+const rm = (n, dec) => hideMoney ? 'RM •••' : 'RM ' + Number(n||0).toLocaleString('en-MY',{minimumFractionDigits:dec?2:0,maximumFractionDigits:dec?2:0});
+const rm2 = n => rm(n, Math.round(n) !== Number(n));
+const num = v => { const n = parseFloat(String(v).replace(/[^0-9.\-]/g,'')); return isFinite(n) ? Math.round(n*100)/100 : 0; };
+function dueLabel(s){ const n = diff(s); if (n < 0) return [n === -1 ? '1 day late' : (-n)+' days late','late']; if (n === 0) return ['Today','soon']; if (n === 1) return ['Tomorrow','soon']; if (n < 7) return [pd(s).toLocaleDateString('en-MY',{weekday:'long'}),'']; return [dShort(s),'']; }
+function nextDue(due, f){ const step = d => f === 'daily' ? addDays(d,1) : f === 'weekly' ? addDays(d,7) : f === 'biweekly' ? addDays(d,14) : (() => { const k = addMonths(ym(d),1); return k + '-' + String(Math.min(pd(due).getDate(), daysIn(k))).padStart(2,'0'); })(); let d = step(due); while (d <= today()) d = step(d); return d; }
+const FREQ = {once:'One-off',daily:'Every day',weekly:'Every week',biweekly:'Every 2 weeks',monthly:'Every month'};
+
+/* ---------- store: Firebase Firestore (offline-first), or this browser only in ?demo ---------- */
+const DEMO = new URLSearchParams(location.search).has('demo') || !!window.RUMAH_DEMO;
+const LITE = !DEMO, LSP = DEMO ? 'rk-demo:' : 'rk-data:';
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+let FB = null, fs = null, auth = null, user = null, fbApp = null;
+const P = c => FB.collection(fs, 'households', HOUSEHOLD, c);
+const D = (c, id) => FB.doc(fs, 'households', HOUSEHOLD, c, id);
+// Private items live under people/<my email>/..., which only I can read (see firestore.rules).
+const myKey = () => user ? user.email.toLowerCase() : 'demo';
+const PC = c => FB.collection(fs, 'households', HOUSEHOLD, 'people', myKey(), c);
+const DP = (c, id) => FB.doc(fs, 'households', HOUSEHOLD, 'people', myKey(), c, id);
+const PRIV = ['bills','goals','spend'];
+const SS = {}, SPv = {}; PRIV.forEach(c => { SS[c] = []; SPv[c] = []; });
+function merge(c){ S[c] = PRIV.includes(c) ? [...SS[c], ...SPv[c]] : S[c]; }
+const isPriv = (c, id) => !!(S[c].find(x => x.id === id) || {}).priv;
+let myMoney = {};
+function saveMyMoney(d){ myMoney = {...myMoney, ...d}; if (fs) return guard(FB.setDoc(FB.doc(fs, 'households', HOUSEHOLD, 'people', myKey(), 'me', 'money'), myMoney)); if (LITE) { myMoney._t = Date.now(); liteDirty(); } try { localStorage.setItem(LSP + 'mymoney', JSON.stringify(myMoney)); } catch(e) {} render(); }
+function lsLoad(c){ try { return JSON.parse(localStorage.getItem(LSP+c) || '{}'); } catch(e) { return {}; } }
+function lsSave(c){ try { localStorage.setItem(LSP+c, JSON.stringify(mem[c])); } catch(e) {} }
+function localEmit(c){ S[c] = Object.entries(mem[c]).map(([id,v]) => ({id, ...v})); render(); }
+function saveErr(e){ console.error(e); toast(e && e.code === 'permission-denied' ? 'Not saved: this Google account is not on the family list.' : e && e.code === 'resource-exhausted' ? 'Storage is full. Delete old receipts first.' : 'Could not save. Check your connection and try again.'); }
+// Writes show on screen at once and sync in the background (also when offline), so we never wait for the server.
+function guard(p){ p.catch(saveErr); return Promise.resolve(true); }
+const api = {
+ add(c,d){ if (fs) return guard(FB.addDoc(d.priv ? PC(c) : P(c), d)); const id = rid(); mem[c][id] = d; stampT(c, id, false, true); lsSave(c); localEmit(c); return Promise.resolve(true); },
+ set(c,id,d){ if (fs) return guard(FB.setDoc(d.priv ? DP(c,id) : D(c,id), d)); mem[c][id] = d; stampT(c, id, false, !mem[c][id]._s || (gone[c + '/' + id] || 0) >= mem[c][id]._s); lsSave(c); localEmit(c); return Promise.resolve(true); },
+ upd(c,id,d){ if (fs) return guard(FB.updateDoc(isPriv(c,id) ? DP(c,id) : D(c,id), d)); if (!mem[c][id]) return Promise.resolve(false); mem[c][id] = {...mem[c][id], ...d}; stampT(c, id); lsSave(c); localEmit(c); return Promise.resolve(true); },
+ del(c,id){ if (fs) return guard(FB.deleteDoc(isPriv(c,id) ? DP(c,id) : D(c,id))); delete mem[c][id]; stampT(c, id, true); lsSave(c); localEmit(c); return Promise.resolve(true); }
+};
+const strip = o => { const {id, ...r} = o; return JSON.parse(JSON.stringify(r)); };
+/* ---------- who changed what, the Bin, and locks ---------- */
+// Shared entries remember who added and last changed them. Deleted ones wait 30 days in the Bin.
+const TRACK = new Set(['wishes','chores','spend','bills','goals','events','lists','tax','upkeep','rewards','notes','pocket','extras','cats','members','dishes']);
+const QUIET = new Set(['newFor']);
+const raw = {add: api.add, set: api.set, upd: api.upd, del: api.del};
+const stampNow = () => new Date().toISOString();
+const histAdd = (x, a) => [...((x && x.hist) || []), {by: meId() || '', at: stampNow(), a}].slice(-12);
+api.add = (c, d) => TRACK.has(c) ? raw.add(c, {...d, edBy: meId() || '', edAt: stampNow(), hist: histAdd(null, 'added')}) : raw.add(c, d);
+api.set = (c, id, d) => { if (TRACK.has(c) && S.trash && S.trash.some(t => t.id === c + '__' + id)) raw.del('trash', c + '__' + id); return raw.set(c, id, d); };
+api.upd = (c, id, d, quiet) => { if (!TRACK.has(c) || quiet || Object.keys(d).every(k => QUIET.has(k))) return raw.upd(c, id, d); const x = (S[c] || []).find(y => y.id === id); return raw.upd(c, id, {...d, edBy: meId() || '', edAt: stampNow(), hist: histAdd(x, 'changed')}); };
+api.del = (c, id, quiet) => { const x = (S[c] || []).find(y => y.id === id); if (TRACK.has(c) && !quiet && x && !x.ex && !x.priv && !isPriv(c, id)) raw.set('trash', c + '__' + id, {col: c, oid: id, data: strip(x), by: meId() || '', at: stampNow()}); return raw.del(c, id); };
+const isLockedForMe = x => !!(x && x.lock && meId() && x.lock !== meId());
+function whoLine(x){ if (!x || !x.id) return ''; const h = x.hist || [], first = h.find(e => e.a === 'added');
+ const bits = []; if (first && first.by) bits.push('Added by ' + mName(first.by) + ' ' + ago(first.at)); if (x.edBy && x.edAt && (!first || x.edAt !== first.at)) bits.push('last changed by ' + mName(x.edBy) + ' ' + ago(x.edAt));
+ return bits.length || h.length ? '<details class="who"><summary>'+esc(bits.join(', ') || 'History')+'</summary>'+(h.length ? h.slice().reverse().map(e => '<div>'+esc(mName(e.by))+' '+esc(e.a)+' it, '+esc(ago(e.at))+'</div>').join('') : '')+'</details>' : ''; }
+const binTitle = t => { const d = t.data || {}; return d.title || d.name || d.note || d.merchant || d.text || 'Entry'; };
+const BINCOL = {chores:'Chore', spend:'Spending', bills:'Commitment', goals:'Savings goal', events:'Event', lists:'List', tax:'Tax receipt', upkeep:'House', rewards:'Reward', notes:'Note', pocket:'Pocket money', extras:'Extra chip-in', cats:'Category', members:'Family member', dishes:'Dish'};
+function binForm(){ const items = S.trash.slice().sort((a, b) => (b.at||'').localeCompare(a.at||''));
+ openSheet({title: 'Bin', body: '<p class="note" style="margin-top:0">Deleted entries stay here for 30 days. Restore puts them back exactly as they were.</p>' + (items.length ? items.map(t => '<div class="row"><div class="main"><div class="t">'+esc(binTitle(t))+'</div><div class="m">'+esc(BINCOL[t.col] || t.col)+' · deleted by '+esc(mName(t.by))+' '+esc(ago(t.at))+'</div></div><button type="button" class="btn ghost" data-restore="'+esc(t.id)+'">Restore</button></div>').join('') : '<div class="m" style="color:var(--muted)">The Bin is empty.</div>')}); }
+function purgeBin(){ const cut = new Date(Date.now() - 30*864e5).toISOString(); (S.trash || []).filter(t => (t.at||'') < cut).forEach(t => { raw.del('trash', t.id); const f = t.data && t.data.file; if (f) setTimeout(() => delFile(f), 100); }); }
+const settings = () => S.settings.find(s => s.id === 'home') || {};
+const member = id => S.members.find(m => m.id === id);
+function av(id, size){ const m = member(id); if (!m) return '<span class="av" style="background:var(--line);color:var(--muted)'+(size?';width:'+size+'px;height:'+size+'px':'')+'">?</span>'; return '<span class="av" title="'+esc(m.name)+'" style="background:'+esc(m.color||COLORS[0])+'">'+esc((m.name||'?').trim().charAt(0).toUpperCase())+'</span>'; }
+const mName = id => (member(id) || {}).name || 'Anyone';
+const ROLES = ['Husband','Wife','Child','Other'];
+const ADULT = m => m && (m.email || m.role === 'Husband' || m.role === 'Wife');
+// Kids view on a shared phone: this device acts as the child until a parent enters the PIN.
+let kidId = (() => { try { return localStorage.getItem('rk:kid') || ''; } catch(e) { return ''; } })();
+const kidMode = () => !!kidId && !!S.members.find(x => x.id === kidId);
+const meId = () => { if (kidMode()) return kidId; const m = user ? S.members.find(x => (x.email || '').toLowerCase() === user.email.toLowerCase()) : (DEMO ? S.members.find(ADULT) || S.members[0] : null); return m ? m.id : ''; };
+const me = () => member(meId()) || null;
+const spouse = () => S.members.find(m => m.id !== meId() && ADULT(m)) || null;
+const isHome = x => (x.scope || 'home') === 'home';
+const isMine = x => !isHome(x) && x.owner === meId();
+const mineOrHome = x => isHome(x) || isMine(x);
+// Who pays is separate from who it is for: a household item can be paid from someone's own money.
+const payer = x => x.paidFrom || (isHome(x) ? 'home' : (x.owner || ''));
+const fromPot = x => payer(x) === 'home';
+const fromMe = x => !!meId() && payer(x) === meId();
+const inScope = (x, sc) => sc === 'home' ? isHome(x) : sc === 'mine' ? isMine(x) : (!isHome(x) && x.owner === sc);
+// "For" picker used by commitments, savings and spending. Personal items are private unless shared.
+function scopeFields(x){ const sp = spouse(); const sc = x.scope || ui.scopeNew || 'home'; const can = !!meId();
+ return field('For', '<select name="scope" id="scopeSel">'+opt('home','Household (both of us)', sc)+(can ? opt('mine','Just me' + (me() ? ' (' + me().name + ')' : ''), sc) : '')+'</select>') +
+ '<label class="cb" id="shareRow"'+(sc === 'home' ? ' hidden' : '')+'><input type="checkbox" name="share" '+(x.scope === 'mine' && !x.priv ? 'checked' : '')+'> Let '+esc(sp ? sp.name : 'my spouse')+' see this</label>' +
+ field('Paid from', '<select name="paidFrom">'+opt('home', 'Household pot', payer(x) || (sc === 'home' ? 'home' : meId()))+S.members.filter(ADULT).map(m => opt(m.id, m.id === meId() ? 'My own money ('+m.name+')' : m.name+'\'s own money', x.id ? payer(x) : (sc === 'home' ? 'home' : meId()))).join('')+'</select>') +
+ (can ? '' : '<p class="note">Link yourself to a member under Household to add personal items.</p>'); }
+function wireScope(){ const s = $('#scopeSel'), r = $('#shareRow'); if (s && r) s.onchange = () => { r.hidden = s.value === 'home'; }; }
+function scopeData(f, x){ const scope = f.scope ? f.scope.value : 'home'; const paidFrom = f.paidFrom ? f.paidFrom.value : ''; return scope === 'home' ? {scope, owner: '', priv: false, paidFrom} : {scope, owner: x.owner && x.scope === 'mine' ? x.owner : meId(), priv: !f.share.checked, paidFrom}; }
+// Save an edit; moves the item between shared and private storage when that changed.
+function saveItem(c, x, d){ if (!x.id) return api.add(c, {...d, ex:false}); if (!!x.priv !== !!d.priv) { const full = {...strip(x), ...d}; api.del(c, x.id); return api.set(c, x.id, full); } return api.upd(c, x.id, d); }
+const scopeTag = x => (isHome(x) ? '' : ' · ' + (x.owner === meId() ? (x.priv ? 'Just me, private' : 'Just me, shared') : esc(mName(x.owner)) + '\'s')) + (isHome(x) && payer(x) !== 'home' ? ' · paid by ' + esc(payer(x) === meId() ? 'me' : mName(payer(x))) : !isHome(x) && payer(x) === 'home' ? ' · from the pot' : '');
+
+/* ---------- toast with undo ---------- */
+const TICON = {ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', err:'<path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9"/>', info:'<path d="M12 11v6M12 7h.01"/><circle cx="12" cy="12" r="9"/>', busy:'<path d="M12 3a9 9 0 1 0 9 9"/>', heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', party:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'};
+const ERR_RE = /^(Could not|Not saved|Not allowed|Storage is full|Lost connection|No internet|Allow the|Sign-in is blocked|Drive permission|Google Drive did not|Choose the Drive|That |Use a photo)/;
+// toast(msg, undoFn) or toast(msg, {undo, action:{label, fn}, icon:'ok'|'err'|'info'|'busy', ms}). Returns {update, close}.
+// Tap to keep it open, swipe sideways to dismiss. Several stack.
+function toast(msg, o){ if (typeof o === 'function') o = {undo: o}; o = o || {};
+ const box = $('#toasts'); const el = document.createElement('div'); el.className = 'toast in'; el.setAttribute('role', 'status');
+ let timer = null, hold = false, gone = false;
+ const close = () => { if (gone) return; gone = true; clearTimeout(timer); el.classList.add('out'); setTimeout(() => el.remove(), 220); };
+ const arm = ms => { clearTimeout(timer); const lf = el.querySelector('.life'); if (!ms) { if (lf) lf.remove(); return; } if (lf) lf.style.animationDuration = ms + 'ms'; if (!hold) timer = setTimeout(close, ms); el._ms = ms; el._t0 = Date.now(); };
+ const draw = (m, p) => { const icon = p.icon || (ERR_RE.test(m) ? 'err' : 'ok'); el.className = 'toast ' + icon + (hold ? ' hold' : '');
+  const acts = []; if (p.undo) acts.push(['Undo', p.undo]); if (p.action) acts.push([p.action.label, p.action.fn]);
+  el.innerHTML = '<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">'+TICON[icon]+'</svg></span><span class="msg">'+esc(m)+'</span>' + (acts.length ? '<span class="acts">'+acts.map((a,i) => '<button type="button" data-i="'+i+'">'+esc(a[0])+'</button>').join('')+'</span>' : '') + '<button type="button" class="x" aria-label="Dismiss">×</button>' + (icon === 'busy' ? '' : '<i class="life"></i>');
+  el.querySelectorAll('.acts button').forEach(b => b.onclick = ev => { ev.stopPropagation(); acts[+b.dataset.i][1](); close(); });
+  el.querySelector('.x').onclick = ev => { ev.stopPropagation(); close(); };
+  arm(p.ms !== undefined ? p.ms : icon === 'busy' ? 0 : (acts.length ? 7000 : 4500)); };
+ draw(msg, o);
+ el.addEventListener('click', () => { hold = !hold; el.classList.toggle('hold', hold); if (hold) clearTimeout(timer); else if (el._ms) timer = setTimeout(close, 2500); });
+ let x0 = null, dx = 0;
+ el.addEventListener('pointerdown', ev => { if (ev.target.closest('button')) return; x0 = ev.clientX; dx = 0; el.style.transition = 'none'; });
+ el.addEventListener('pointermove', ev => { if (x0 === null) return; dx = ev.clientX - x0; if (Math.abs(dx) > 6) { el.style.transform = 'translateX(' + dx + 'px) rotate(' + dx/40 + 'deg)'; el.style.opacity = String(1 - Math.min(1, Math.abs(dx)/220)); } });
+ const end = () => { if (x0 === null) return; x0 = null; el.style.transition = ''; if (Math.abs(dx) > 80) { el.style.transform = 'translateX(' + (dx > 0 ? 400 : -400) + 'px)'; close(); } else { el.style.transform = ''; el.style.opacity = ''; } if (Math.abs(dx) > 6) el.addEventListener('click', e => e.stopImmediatePropagation(), {capture: true, once: true}); };
+ el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+ box.appendChild(el); const all = box.querySelectorAll('.toast:not(.out)'); if (all.length > 3) all[0].querySelector('.x').click();
+ return {update: (m, p) => { if (!gone) draw(m, p || {}); }, close}; }
+
+/* ---------- bottom sheet ---------- */
+let sheetSubmit = null;
+function openSheet({title, body, submit, onSubmit, onDelete, item, col}){
+ const kidLock = kidMode() && item && item.id && !(['chores','wishes','notes'].includes(col) && item.by === meId()); const locked = isLockedForMe(item) || kidLock, canLock = item && item.id && col && TRACK.has(col) && meId() && !item.priv && !locked && !kidMode();
+ if (locked) { body = '<div class="banner" style="margin-top:0">'+(kidLock ? 'Only Ayah or Mama can change this one.' : '🔒 Locked by '+esc(mName(item.lock))+'. Only '+esc(mName(item.lock))+' can change or delete it.')+'</div><fieldset disabled style="border:0;padding:0;margin:0;min-width:0">'+body+'</fieldset>'; submit = null; onSubmit = null; onDelete = null; }
+ if (item && item.id) body += whoLine(item);
+ if (canLock) { body += '<label class="cb lockcb"><input type="checkbox" name="lockme"'+(item.lock === meId() ? ' checked' : '')+'> 🔒 Lock it: only I can change or delete this</label>'; const inner = onSubmit; onSubmit = async f => { const r = inner ? await inner(f) : undefined; if (r === false) return false; const want = f.lockme && f.lockme.checked ? meId() : ''; if (want !== (item.lock || '')) setTimeout(() => api.upd(col, item.id, {lock: want}), 300); return r; }; }
+ $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = body;
+ $('#sheetFoot').innerHTML = (onDelete ? '<button type="button" class="btn danger" id="sheetDel">Delete</button>' : '') + (submit ? '<button class="btn" id="sheetOk">'+esc(submit)+'</button>' : '');
+ sheetSubmit = onSubmit; $('#sheet').hidden = false;
+ if (onDelete) { const b = $('#sheetDel'); b.onclick = () => { if (b.dataset.arm) { closeSheet(); onDelete(); } else { b.dataset.arm = 1; b.textContent = 'Tap again to delete'; } }; }
+ const f = $('#sheetBody').querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file])'); if (f && matchMedia('(min-width:700px)').matches) f.focus();
+}
+function closeSheet(){ $('#sheet').hidden = true; sheetSubmit = null; }
+$('#sheetClose').onclick = closeSheet; $('#scrim').onclick = closeSheet;
+$('#sheetForm').addEventListener('submit', async e => { e.preventDefault(); if (!sheetSubmit) return; const f = e.target.elements; const ok = await sheetSubmit(f); if (ok !== false) closeSheet(); });
+const opt = (v, l, sel) => '<option value="'+esc(v)+'"'+(String(v) === String(sel) ? ' selected' : '')+'>'+esc(l)+'</option>';
+const memberOpts = (sel, anyone) => (anyone ? opt('', anyone, sel) : '') + S.members.map(m => opt(m.id, m.name, sel)).join('');
+const field = (label, html) => '<label>'+label+'</label>'+html;
+const inp = (name, val, attrs) => '<input name="'+name+'" value="'+esc(val ?? '')+'" '+(attrs||'')+'>';
+
+/* ---------- forms ---------- */
+function choreForm(c){ c = c || {freq:'weekly', due:today(), pts:1, who:''}; openSheet({item: c, col: 'chores', title: c.id ? 'Edit chore' : 'New chore', submit: 'Save', body:
+ field('Chore', inp('title', c.title, 'required placeholder="e.g. Take out the rubbish" autocomplete="off"')) +
+ '<div class="two"><div>'+field('Who', '<select name="who">'+memberOpts(c.who,'Anyone')+'</select>')+'</div><div>'+field('Repeats', '<select name="freq">'+Object.entries(FREQ).map(([k,v]) => opt(k,v,c.freq)).join('')+'</select>')+'</div></div>' +
+ '<div class="two"><div>'+field('Next due', inp('due', c.due, 'type="date"'))+'</div><div>'+field('Points', inp('pts', c.pts, 'type="number" min="0" max="20" inputmode="numeric"'))+'</div></div>' +
+ field('Details (optional)', '<textarea name="note" rows="2" placeholder="e.g. Use the blue cloth, fold towels in thirds">'+esc(c.note||'')+'</textarea>') + attachField(c.file, 'Photo (optional)') +
+ '<label class="cb"><input type="checkbox" name="rotate" '+(c.rotate?'checked':'')+'> Take turns: pass to the next person when done</label>' +
+ '<label class="cb"><input type="checkbox" name="verify" '+(c.verify?'checked':'')+'> Needs checking: points only after the person who set it approves</label>' +
+ '<label class="cb"><input type="checkbox" name="needPhoto" '+(c.needPhoto?'checked':'')+'> Needs a photo to finish</label>' +
+ '<label class="cb"><input type="checkbox" name="strict" '+(c.strict?'checked':'')+'> On time only: if missed, it counts as missed and does not carry over (e.g. solat)</label>' +
+ '<div id="strictBy"'+(c.strict?'':' hidden')+'>'+field('Must be done by (optional)', inp('byTime', c.byTime, 'type="time"'))+'</div>' + (c.by && member(c.by) ? '<p class="note">Assigned by '+esc(mName(c.by))+'.</p>' : ''),
+ onDelete: c.id ? () => { const prev = strip(c); api.del('chores', c.id); toast('Chore deleted', {undo: () => api.set('chores', c.id, prev), ms: 6000}); setTimeout(() => { if (!byId('chores', c.id)) delFile(c.file); }, 6500); } : null,
+ onSubmit: async f => { const title = f.title.value.trim(); if (!title) { f.title.focus(); return false; } const d = {title, note: f.note.value.trim(), who: f.who.value, freq: f.freq.value, due: f.due.value || today(), pts: num(f.pts.value), rotate: f.rotate.checked, verify: f.verify.checked, needPhoto: f.needPhoto.checked, strict: f.strict.checked, byTime: f.strict.checked ? f.byTime.value : ''}; try { const nf = await getAtt(f, false); if (nf !== undefined) d.file = nf; } catch(e) { $('#attMsg').textContent = attachErr(e); return false; } if (!c.id || d.who !== c.who) { d.by = meId(); d.newFor = d.who && d.who !== meId() ? d.who : ''; } if (c.id) api.upd('chores', c.id, d); else api.add('chores', {...d, done: [], ex: false}); } });
+ const getAtt = wireAttach(c.file); const sf = $('#sheetForm'); sf.strict.onchange = () => { $('#strictBy').hidden = !sf.strict.checked; }; }
+
+// Photo-proof chores ask for a photo first, then finish.
+function photoDone(c){ openSheet({title: 'Photo to finish: ' + c.title, submit: 'Done, send photo', body:
+  '<p class="note" style="margin-top:0">This chore needs a photo of the finished job'+(c.verify ? ', then '+esc(mName(c.by) === 'Anyone' ? 'a parent' : mName(c.by))+' checks it' : '')+'.</p>' + attachField(null, 'Photo of the finished job'),
+  onSubmit: async f => { const x = (f.attcam && f.attcam.files[0]) || (f.attfile && f.attfile.files[0]); if (!x) { $('#attMsg').textContent = 'Take or choose a photo first.'; return false; }
+   try { const nf = await getAtt(f, false); completeChore(c, nf); } catch(e) { $('#attMsg').textContent = attachErr(e); return false; } } });
+ const getAtt = wireAttach(null); }
+function completeChore(c, photo){
+ if (c.needPhoto && !photo) return photoDone(c);
+ const prev = strip(c); const by = c.who || meId(); const full = Number(c.pts)||0, late = !!c.due && c.due < today(); const done = [...(c.done||[]), {d: today(), by, p: late ? full / 2 : full, due: c.due || today(), late, ...(photo ? {file: photo} : {}), ...(c.verify ? {pending: true} : {})}].slice(-1000);
+ if (c.freq === 'once') api.upd('chores', c.id, {doneAt: today(), done});
+ else { let who = c.who; if (c.rotate && S.members.length) { const i = S.members.findIndex(m => m.id === c.who); who = S.members[(i+1) % S.members.length].id; } api.upd('chores', c.id, {due: nextDue(c.due || today(), c.freq), done, who}); }
+ const undo = () => api.set('chores', c.id, prev);
+ if (c.verify) return toast('Done! Sent to ' + (member(c.by) ? mName(c.by) : 'a parent') + ' to check. Points come after they approve.', {icon: 'ok', undo, ms: 7000});
+ // Kind words: a thank-you for every chore, and a bigger one when today's list is cleared.
+ const t = today(); const left = S.chores.filter(x => x.id !== c.id && choreOpen(x) && (x.due || t) <= t).length;
+ const name = member(by) ? member(by).name : ''; const pick = a => a[Math.floor(Math.random() * a.length)];
+ if (!left) { const doneToday = S.chores.reduce((n, x) => n + (x.done || []).filter(e => e.d === t).length, 0) + 1;
+  return toast(pick(['All done for today! Terima kasih, everyone. Rest well.', 'Today\'s list is clear. Thank you for looking after the home together.', 'Every chore done today. Well done, team. Time for teh tarik.']) + (doneToday > 1 ? ' (' + doneToday + ' jobs today)' : ''), {undo, icon: 'party', ms: 9000}); }
+ const who = name ? name : 'you';
+ toast(pick(['Terima kasih, ' + who + '! ' + c.title + ' is done.', 'Thank you, ' + who + '. One less thing today.', 'Nice work, ' + who + '! ' + left + ' more to go today.', 'Done and dusted. Thanks, ' + who + '!', 'Rajinnya, ' + who + '! ' + c.title + ' done.']), {undo, icon: 'heart'});
+}
+
+function spendForm(x){ x = x || {date: today(), cat: (S.cats[0]||{}).id || ''}; if (!S.cats.length) { catsForm(); toast('Add a budget category first'); return; } openSheet({item: x, col: 'spend', title: x.id ? 'Edit spending' : 'Add spending', submit:'Save', body:
+ '<div class="two"><div>'+field('Amount (RM)', inp('amt', x.amt, 'inputmode="decimal" required placeholder="0.00"'))+'</div><div>'+field('Date', inp('date', x.date, 'type="date"'))+'</div></div>' +
+ field('Category', '<select name="cat">'+S.cats.map(c => opt(c.id, c.name, x.cat)).join('')+'</select>') +
+ field('What for', inp('note', x.note, 'placeholder="e.g. Lotus\'s weekly shop" autocomplete="off"')) +
+ field('Paid by', '<select name="who">'+memberOpts(x.who || meId(),'Not set')+'</select>') + scopeFields(x) + attachField(x.file),
+ onDelete: x.id ? () => { const prev = strip(x); api.del('spend', x.id); toast('Removed', {undo: () => api.set('spend', x.id, prev), ms: 6000}); setTimeout(() => { if (!byId('spend', x.id)) delFile(x.file); }, 6500); } : null,
+ onSubmit: async f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {amt, date: f.date.value || today(), cat: f.cat.value, note: f.note.value.trim(), who: f.who.value, ...scopeData(f, x)};
+  try { const nf = await getAtt(f, d.priv); if (nf !== undefined) d.file = nf; else if (x.file && !!x.file.priv !== !!d.priv) d.file = x.file; } catch(e) { $('#attMsg').textContent = attachErr(e); return false; }
+  saveItem('spend', x, d); if (x._inbox) inboxDel(x._inbox); } }); wireScope(); const getAtt = wireAttach(x.file); }
+
+// Category names are shared. Limits belong to the view: Household limits sit on the category, my own limits sit in my private money doc.
+const limScope = () => ui.tab === 'money' && ui.scope === 'mine' ? 'mine' : ui.tab === 'money' && ui.scope && ui.scope !== 'home' ? 'other' : 'home';
+function limOf(c, sc){ sc = sc || limScope(); return sc === 'mine' ? Number((myMoney.limits || {})[c.id]) || 0 : sc === 'other' ? 0 : Number(c.limit) || 0; }
+function catsForm(){ const sc = limScope() === 'mine' ? 'mine' : 'home'; const rows = S.cats.map(c => '<div class="two" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)"><input name="n_'+esc(c.id)+'" value="'+esc(c.name)+'" aria-label="Category name"><input name="l_'+esc(c.id)+'" value="'+esc(limOf(c, sc) || '')+'" inputmode="decimal" placeholder="No limit" aria-label="Monthly limit"></div>').join('<div style="height:8px"></div>');
+ openSheet({title: sc === 'mine' ? 'My category limits' : 'Household category limits', submit:'Save', body:
+ (S.cats.length ? '<p class="note">'+(sc === 'mine' ? 'These limits are only for your own money and only you see them. Household limits stay as they are.' : 'These limits are for the household pot. Each person sets their own under Mine.')+' Category names are shared by everyone. Clear a name to remove it.</p>' + rows : '<p class="note">No categories yet. Start with a typical Malaysian family set and change the limits, or add your own.</p><button type="button" class="btn ghost" id="typCats" style="width:100%;margin-top:10px">Add typical categories</button>') +
+ field('Add a category', '<div class="two" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">'+inp('newn','','placeholder="e.g. Kids\' school"')+inp('newl','','inputmode="decimal" placeholder="Limit"')+'</div>'),
+ onSubmit: f => { const ml = {...(myMoney.limits || {})}; let mlCh = false;
+  S.cats.forEach(c => { const n = f['n_'+c.id].value.trim(), l = num(f['l_'+c.id].value); if (!n) { api.del('cats', c.id); if (c.id in ml) { delete ml[c.id]; mlCh = true; } return; }
+   if (sc === 'mine') { if (n !== c.name) api.upd('cats', c.id, {name:n}); if (l !== limOf(c, 'mine')) { if (l) ml[c.id] = l; else delete ml[c.id]; mlCh = true; } }
+   else if (n !== c.name || l !== (Number(c.limit)||0)) api.upd('cats', c.id, {name:n, limit:l}); });
+  const nn = f.newn.value.trim(), nl = num(f.newl.value); if (nn) { const id = rid(); api.set('cats', id, {name: nn, limit: sc === 'mine' ? 0 : nl, order: S.cats.length, ex:false, edBy: meId() || '', edAt: stampNow()}); if (sc === 'mine' && nl) { ml[id] = nl; mlCh = true; } }
+  if (mlCh) saveMyMoney({limits: ml}); } });
+ const t = $('#typCats'); if (t) t.onclick = () => { TYPICAL.forEach((c,i) => api.add('cats', {name:c[0], limit:0, order:i, ex:false})); closeSheet(); toast('Added 8 categories with no limits. Tap Edit limits to set your own.'); };
+}
+const TYPICAL = [['Groceries',1200],['Eating out',500],['Petrol & tolls',450],['Utilities top-ups',150],['Kids & school',400],['Health',200],['Personal & clothes',300],['Other',300]];
+
+function billForm(b, mk){ b = b || {kind:'Bill', day: 1}; const k = mk || (ui.tab === 'money' ? ui.month : ym(today())); const rf = (b.rcpt || {})[k]; openSheet({item: b, col: 'bills', title: b.id ? 'Edit commitment' : 'New commitment', submit:'Save', body:
+ field('Name', inp('name', b.name, 'required placeholder="e.g. TNB electricity, car loan" autocomplete="off"')) +
+ '<div class="two"><div>'+field('Monthly amount (RM)', inp('amt', b.amt, 'inputmode="decimal" placeholder="0.00"'))+'</div><div>'+field('Due day of month', inp('day', b.day, 'type="number" min="1" max="31" inputmode="numeric"'))+'</div></div>' +
+ '<div class="two"><div>'+field('Type', '<select name="kind">'+KINDS.map(k => opt(k,k,b.kind)).join('')+'</select>')+'</div><div>'+field('Last payment (optional)', inp('ends', b.ends, 'type="month"'))+'</div></div>' +
+ '<div id="saveGoalRow"'+(b.kind === 'Saving' ? '' : ' hidden')+'>'+tabungSel(b)+'<p class="note" style="margin-top:-4px">When you tick it paid each month, the amount is added to this goal.</p></div>' +
+ '<div class="two"><div>'+field('Who pays', '<select name="who">'+memberOpts(b.who,'Not set')+'</select>')+'</div><div>'+field('Remind me', '<select name="remind">'+[[0,'On the day'],[1,'1 day before'],[3,'3 days before'],[5,'5 days before'],[7,'1 week before']].map(([v,l]) => opt(v,l,b.remind ?? 3)).join('')+'</select>')+'</div></div>' +
+ scopeFields(b) + attachField(rf, 'Receipt for ' + mLabel(k) + ' (optional)') + '<p class="note">Household commitments are paid from the pot you both chip into. For loans, set the last payment month to see how many months are left.</p>',
+ onDelete: b.id ? () => { const prev = strip(b); api.del('bills', b.id); toast('Removed', () => api.set('bills', b.id, prev)); } : null,
+ onSubmit: async f => { const name = f.name.value.trim(); if (!name) { f.name.focus(); return false; } const d = {name, amt: num(f.amt.value), day: Math.min(31, Math.max(1, parseInt(f.day.value)||1)), kind: f.kind.value, ends: f.ends.value, who: f.who.value, remind: +f.remind.value, ...scopeData(f, b)}; d.goalId = d.kind === 'Saving' ? f.goalId.value : ''; if (d.goalId === 'new') d.goalId = newGoalFor(name, 0, d.paidFrom || 'home', ''); let nf; try { nf = await getAtt(f, d.priv); } catch(e) { $('#attMsg').textContent = attachErr(e); return false; }
+  if (nf !== undefined) { const r = {...(b.rcpt || {})}; if (nf) r[k] = nf; else delete r[k]; d.rcpt = r; if (nf && !(b.paid || {})[k]) d.paid = {...(b.paid || {}), [k]: today()}; }
+  saveItem('bills', b, b.id ? d : {paid:{}, ...d}); if (nf) toast('Receipt saved' + (!(b.paid || {})[k] ? ' and marked paid for ' + mLabel(k) : '')); } }); wireScope(); const getAtt = wireAttach(rf);
+ const sf = $('#sheetForm'), sg = $('#saveGoalRow'); sf.kind.onchange = () => { sg.hidden = sf.kind.value !== 'Saving'; }; }
+// A Saving commitment adds its amount to the linked goal when ticked paid, and takes it back when unticked.
+function billToGoal(b, k, on){ const g = b.goalId && byId('goals', b.goalId); if (!g) return; const log = (g.log||[]).filter(l => !(l.bill === b.id && l.k === k)); const had = (g.log||[]).length !== log.length;
+ if (on && !had) return api.upd('goals', g.id, {saved: Math.round(((g.saved||0) + (b.amt||0))*100)/100, log: [...log, {d: today(), a: b.amt||0, by: meId() || '', bill: b.id, k}].slice(-60)});
+ if (!on && had) { const a = (g.log||[]).filter(l => l.bill === b.id && l.k === k).reduce((t, l) => t + (Number(l.a)||0), 0); return api.upd('goals', g.id, {saved: Math.max(0, Math.round(((g.saved||0) - a)*100)/100), log}); } }
+
+function goalForm(g){ g = g || {saved:0}; openSheet({item: g, col: 'goals', title: g.id ? 'Edit goal' : 'New savings goal', submit:'Save', body:
+ field('Saving for', inp('name', g.name, 'required placeholder="e.g. Emergency fund, Raya, Umrah" autocomplete="off"')) +
+ '<div class="two"><div>'+field('Target (RM)', inp('target', g.target, 'inputmode="decimal"'))+'</div><div>'+field('Saved so far (RM)', inp('saved', g.saved, 'inputmode="decimal"'))+'</div></div>' +
+ field('Reach it by (optional)', inp('by', g.by, 'type="month"')) + field('Kept where (optional)', inp('where', g.where, 'placeholder="e.g. ASB, Tabung Haji, FD"')) + scopeFields(g),
+ onDelete: g.id ? () => { const prev = strip(g); api.del('goals', g.id); toast('Goal removed', () => api.set('goals', g.id, prev)); } : null,
+ onSubmit: f => { const name = f.name.value.trim(); if (!name) { f.name.focus(); return false; } const d = {name, target: num(f.target.value), saved: num(f.saved.value), by: f.by.value, where: f.where.value.trim(), ...scopeData(f, g)}; saveItem('goals', g, g.id ? d : {...d, log:[]}); } }); wireScope(); }
+
+function depositForm(g){ openSheet({title:'Add to ' + g.name, submit:'Add', body:
+ field('Amount (RM)', inp('amt','','inputmode="decimal" required placeholder="0.00"')) + '<label class="cb"><input type="checkbox" name="wd"> This is a withdrawal</label>',
+ onSubmit: f => { let a = num(f.amt.value); if (!a) { f.amt.focus(); return false; } if (f.wd.checked) a = -a; const prev = strip(g); api.upd('goals', g.id, {saved: Math.max(0, Math.round(((g.saved||0)+a)*100)/100), log: [...(g.log||[]), {d: today(), a, by: meId()}].slice(-60)}); toast((a > 0 ? 'Added ' : 'Took out ') + rm2(Math.abs(a)) + (a > 0 && isHome(g) ? '. Terima kasih for saving together!' : ''), () => api.set('goals', g.id, prev)); } }); }
+
+function groceryForm(x){ openSheet({title:'Edit item', submit:'Save', body:
+ field('Item', inp('name', x.name, 'required')) + '<div class="two"><div>'+field('How much', inp('qty', x.qty, 'placeholder="e.g. 2 pack, 10kg"'))+'</div><div>'+field('Aisle', '<select name="aisle">'+AISLES.map(a => opt(a,a,x.aisle)).join('')+'</select>')+'</div></div>' +
+ field('Status', '<select name="st">'+opt('need','Need to buy',x.st)+opt('low','Running low',x.st)+opt('ok','Have at home',x.st)+'</select>') +
+ ((x.buys || []).length ? '<details class="who" open><summary>Price history ('+x.buys.length+')</summary>'+x.buys.slice().reverse().map((b, i) => '<div class="fl" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>'+esc(dShort(b.d))+(b.shop ? ' · '+esc(b.shop) : '')+(b.n ? ' · '+b.n+' '+esc(b.unit||'') : '')+'</span><b>'+rmE(b.price)+' <button type="button" class="link" data-delbuy="'+(x.buys.length - 1 - i)+'" aria-label="Remove this price">✕</button></b></div>').join('')+'</details>' : ''),
+ onDelete: () => { const prev = strip(x); api.del('groceries', x.id); toast('Removed', () => api.set('groceries', x.id, prev)); },
+ onSubmit: f => { const name = f.name.value.trim(); if (!name) return false; api.upd('groceries', x.id, {name, qty: f.qty.value.trim(), aisle: f.aisle.value, st: f.st.value}); } });
+ document.querySelectorAll('[data-delbuy]').forEach(b => b.onclick = () => { const i = +b.dataset.delbuy, nb = (x.buys || []).filter((_, j) => j !== i); api.upd('groceries', x.id, {buys: nb}); x = {...x, buys: nb}; b.closest('.fl').remove(); }); }
+
+/* ---------- receipt files: shrunk on the phone, stored in Firestore in chunks (works offline) ---------- */
+const CH = 700000, MAXB = 4500000;
+const fileUrls = new Map(), demoFiles = new Map();
+const safeUrl = u => /^https:\/\//.test(String(u||'')) ? String(u) : '';
+const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(blob); });
+const loadImg = blob => new Promise((ok, no) => { const u = URL.createObjectURL(blob); const i = new Image(); i.onload = () => { ok(i); setTimeout(() => URL.revokeObjectURL(u), 1000); }; i.onerror = () => { URL.revokeObjectURL(u); no({code:'unsupported_type'}); }; i.src = u; });
+async function shrink(img, max, q){ const sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth*sc); c.height = Math.round(img.naturalHeight*sc); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); }
+async function prepFile(file){ const type = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : '');
+ if (type === 'application/pdf') { if (file.size > MAXB) throw {code:'too_large'}; return {blob: file, type, thumb: ''}; }
+ if (!type.startsWith('image/')) throw {code:'unsupported_type'};
+ const img = await loadImg(file); let blob = await shrink(img, 2000, .82); if (blob.size > MAXB) blob = await shrink(img, 1400, .7);
+ return {blob, type: 'image/jpeg', thumb: await dataUrl(await shrink(img, 160, .7))}; }
+async function putFile(blob, type, name, thumb, priv){ const id = rid(); const FD = (i) => priv ? DP('files', i) : D('files', i);
+ if (LITE && liteHome()) { if (!navigator.onLine) throw {code: 'offline'}; const gid = await liteUpload(blob, type, name, priv); fileUrls.set(gid, URL.createObjectURL(blob)); return {id: gid, gd: 1, type, name, n: 0, thumb, ...(priv ? {priv: true} : {})}; }
+ if (!fs) { demoFiles.set(id, blob); return {id, type, name, n: 0, thumb}; }
+ const b64 = (await dataUrl(blob)).split(',')[1]; const n = Math.ceil(b64.length / CH); const b = FB.writeBatch(fs);
+ for (let i = 0; i < n; i++) b.set(FD(id + '_' + i), {d: b64.slice(i*CH, (i+1)*CH), i, n});
+ guard(b.commit()); fileUrls.set(id, URL.createObjectURL(blob)); return {id, type, name, n, thumb, ...(priv ? {priv: true} : {})}; }
+async function getFileUrl(f){ if (!f || !f.id) return ''; if (fileUrls.has(f.id)) return fileUrls.get(f.id);
+ if (f.gd) { try { const b = await (await gfetch(GF + '/' + f.id + '?alt=media')).blob(); const u = URL.createObjectURL(b); fileUrls.set(f.id, u); return u; } catch(e) { return 'https://drive.google.com/file/d/' + encodeURIComponent(f.id) + '/view'; } }
+ let blob = demoFiles.get(f.id);
+ if (!blob && fs) { const parts = []; for (let i = 0; i < (f.n||0); i++) { const s = await FB.getDoc(f.priv ? DP('files', f.id + '_' + i) : D('files', f.id + '_' + i)); if (!s.exists()) throw {code:'missing'}; parts.push(s.data().d); }
+  const bin = atob(parts.join('')); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); blob = new Blob([u8], {type: f.type}); }
+ if (!blob) return ''; const u = URL.createObjectURL(blob); fileUrls.set(f.id, u); return u; }
+function delFile(f){ if (!f || !f.id) return; if ((S.trash || []).some(t => t.data && t.data.file && t.data.file.id === f.id)) return; if (f.gd) { if (liteTok()) gfetch(GF + '/' + encodeURIComponent(f.id), {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({trashed: true})}).catch(() => {}); return; } if (!fs) { demoFiles.delete(f.id); return; } for (let i = 0; i < (f.n||0); i++) guard(FB.deleteDoc(f.priv ? DP('files', f.id + '_' + i) : D('files', f.id + '_' + i))); }
+function fileName(r){ return ((r.date || '') + ' ' + (r.merchant || (RMAP[r.cat] || RMAP.other)[1]) + ' RM' + r.amt).replace(/[\\/:*?"<>|]/g, '-').slice(0, 120) + (String(r.file.type) === 'application/pdf' ? '.pdf' : '.jpg'); }
+// Share sheet on phones (pick Google Drive, WhatsApp, Files...), download elsewhere.
+async function shareFile(r){ try { const u = await getFileUrl(r.file); const blob = await (await fetch(u)).blob(); const file = new File([blob], fileName(r), {type: r.file.type});
+ if (navigator.canShare && navigator.canShare({files: [file]})) { try { await navigator.share({files: [file], title: file.name}); } catch(e) {} return; }
+ const a = document.createElement('a'); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); } catch(e) { toast('Could not open the file. Go online once so it can download.'); } }
+
+/* ---------- receipt photo or PDF on spending and commitments ---------- */
+const CAM = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+const CLIP = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7"/></svg>';
+function attachField(f, label){ return '<label>'+esc(label || 'Receipt (optional)')+'</label><div class="attach">' +
+ (f ? '<button type="button" class="thumb big" id="attOpen">'+(f.thumb ? '<img src="'+esc(f.thumb)+'" alt="Receipt">' : 'PDF')+'</button>' : '') +
+ '<label class="btn ghost att">'+CAM+'<span>'+(f ? 'Retake' : 'Take photo')+'</span><input type="file" name="attcam" accept="image/*" capture="environment" hidden></label>' +
+ '<label class="btn ghost att">'+CLIP+'<span>'+(f ? 'Replace' : 'Upload photo/PDF')+'</span><input type="file" name="attfile" accept="image/*,application/pdf" hidden></label>' +
+ (f ? '<button type="button" class="link" id="attDel" style="color:var(--chili)">Remove</button>' : '') + '</div><div class="note" id="attMsg"></div>'; }
+// Wires the preview, the chosen-file name, and remove. Returns a getter for the form's submit.
+function wireAttach(f){ let removed = false; const msg = $('#attMsg');
+ document.querySelectorAll('.attach input[type=file]').forEach(i => i.onchange = () => { const x = i.files[0]; if (x) { msg.textContent = 'Attached: ' + x.name; document.querySelectorAll('.attach input[type=file]').forEach(o => { if (o !== i) o.value = ''; }); } });
+ const o = $('#attOpen'); if (o) o.onclick = async () => { try { const u = await getFileUrl(f); if (u) window.open(u, '_blank'); } catch(e) { toast('Could not open the file. Go online once so it can download.'); } };
+ const d = $('#attDel'); if (d) d.onclick = () => { removed = true; d.closest('.attach').querySelectorAll('.thumb').forEach(t => t.remove()); d.remove(); msg.textContent = 'Receipt will be removed when you save.'; };
+ return async (form, priv) => { const x = (form.attcam && form.attcam.files[0]) || (form.attfile && form.attfile.files[0]);
+  if (x) { msg.textContent = 'Preparing ' + x.name + '...'; const p = await prepFile(x); const nf = await putFile(p.blob, p.type, x.name, p.thumb, priv); if (f) delFile(f); return nf; }
+  if (removed) { if (f) delFile(f); return null; } return undefined; }; }
+const attachErr = e => e && e.code === 'offline' ? 'Go online to add photos. They are saved in your Google Drive.' : e && e.code === 'expired' ? 'Google sign-in needs a tap. Press Sync now on Home, then try again.' : e && e.code === 'too_large' ? 'That PDF is over 4.5 MB. Try a photo of it instead.' : e && e.code === 'unsupported_type' ? 'Use a photo (JPG, PNG) or a PDF.' : 'Could not read that file. Try again.';
+const clipMark = f => f ? '<span class="clip" title="Has receipt">'+CLIP+'</span>' : '';
+
+/* ---------- automatic copy of receipts to the shared Google Drive folder ----------
+   Uses the drive.file permission: the app only sees the folder each person picks once, and files it made. */
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+let gTok = null, gTokExp = 0, tokenClient = null, driveBusy = false;
+const driveCfg = () => settings().drive || {};
+const pickedKey = () => 'rk:drivePicked:' + (user ? user.email : 'demo');
+const pickedHere = () => { try { return localStorage.getItem(pickedKey()) === driveCfg().root; } catch(e) { return false; } };
+const driveAvail = () => !!(googleClientId && user && !DEMO);
+const driveReady = () => driveAvail() && !!driveCfg().root && pickedHere();
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+let gisP = null;
+function loadGoogle(){ return gisP || (gisP = Promise.all([loadScript('https://accounts.google.com/gsi/client'), loadScript('https://apis.google.com/js/api.js')]).catch(e => { gisP = null; throw e; })); }
+// Must be called straight from a tap: the first time, Google shows a small permission window.
+function getToken(){ if (gTok && Date.now() < gTokExp) return Promise.resolve(gTok);
+ if (!window.google || !google.accounts) return Promise.reject({code:'not_loaded'});
+ return new Promise((ok, no) => {
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({client_id: LITE ? lite.clientId : googleClientId, scope: LITE ? LITE_SCOPE : DRIVE_SCOPE, callback: () => {}});
+  tokenClient.callback = r => { if (r.error) return no({code: r.error}); if (LITE && !google.accounts.oauth2.hasGrantedAllScopes(r, 'https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive.appdata')) return no({code: 'scopes'}); gTok = r.access_token; gTokExp = Date.now() + (Number(r.expires_in || 3600) - 120) * 1000; needTap = false; saveTok(); ok(gTok); };
+  tokenClient.error_callback = e => no({code: e && e.type || 'popup'});
+  tokenClient.requestAccessToken({prompt: '', login_hint: user ? user.email : undefined}); }); }
+function pickFolder(){ const tp = getToken();
+ return tp.then(tok => new Promise((ok, no) => gapi.load('picker', {callback: () => {
+  const P = google.picker; const mine = new P.DocsView(P.ViewId.FOLDERS).setSelectFolderEnabled(true).setIncludeFolders(true).setMimeTypes('application/vnd.google-apps.folder').setParent('root');
+  const shared = new P.DocsView(P.ViewId.FOLDERS).setSelectFolderEnabled(true).setIncludeFolders(true).setMimeTypes('application/vnd.google-apps.folder').setOwnedByMe(false);
+  new P.PickerBuilder().setTitle('Choose the receipts folder').addView(mine).addView(shared).setOAuthToken(tok).setDeveloperKey(firebaseConfig.apiKey).setAppId(firebaseConfig.messagingSenderId)
+   .setCallback(d => { if (d.action === P.Action.PICKED) { const f = d.docs[0]; ok({root: f.id, name: f.name, url: f.url || 'https://drive.google.com/drive/folders/' + f.id}); } else if (d.action === P.Action.CANCEL) no({code:'cancel'}); }).build().setVisible(true); }, onerror: () => no({code:'not_loaded'}) }))); }
+async function chooseDriveFolder(){ try { const f = await pickFolder(); try { localStorage.setItem('rk:drivePicked:' + user.email, f.root); } catch(e) {}
+  api.set('settings', 'home', {...strip(settings()), drive: {...driveCfg(), ...f}}); toast('Receipts will copy to ' + f.name); setTimeout(render, 100); copyPending(true); }
+ catch(e) { if (e.code !== 'cancel') toast(driveErr(e)); } }
+function driveErr(e){ const c = e && e.code; return c === 'not_loaded' ? 'Google Drive did not load. Check your connection.' : c === 'popup_closed' || c === 'popup_failed_to_open' || c === 'popup' ? 'Allow the Google window to open, then try again.' : c === 'access_denied' ? 'Drive permission was not given.' : c === 'nofolder' ? 'Choose the Drive folder again on this phone (Household).' : 'Could not copy to Google Drive' + (c ? ' (' + c + ')' : '') + '.'; }
+async function driveUpload(tok, blob, type, name){
+ const meta = {name, parents: [driveCfg().root], mimeType: type};
+ const fd = new FormData(); fd.append('metadata', new Blob([JSON.stringify(meta)], {type: 'application/json'})); fd.append('file', blob);
+ const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', {method: 'POST', headers: {Authorization: 'Bearer ' + tok}, body: fd});
+ if (res.status === 401) { gTok = null; throw {code:'expired'}; }
+ if (res.status === 404 || res.status === 403) { try { localStorage.removeItem(pickedKey()); } catch(e) {} throw {code:'nofolder'}; }
+ if (!res.ok) throw {code: 'http_' + res.status};
+ const j = await res.json(); return {id: j.id, url: safeUrl(j.webViewLink) || 'https://drive.google.com/file/d/' + j.id + '/view'}; }
+async function copyOne(tok, r, blob){ if (!blob) blob = await (await fetch(await getFileUrl(r.file))).blob();
+ const g = await driveUpload(tok, blob, r.file.type, fileName(r)); api.upd('tax', r.id, {drive: g}); return g; }
+const pendingDrive = () => S.tax.filter(r => r.file && !r.drive && !r.ex);
+// interactive: true only when called from a tap (may show the Google window).
+async function copyPending(interactive){ if (!driveReady() || driveBusy || !navigator.onLine) return; const list = pendingDrive(); if (!list.length) return;
+ if (!interactive && !(gTok && Date.now() < gTokExp)) return;
+ driveBusy = true; let n = 0;
+ try { const tok = await getToken(); for (const r of list) { try { await copyOne(tok, r); n++; } catch(e) { if (e.code === 'nofolder' || e.code === 'expired') throw e; } } if (n) toast('Copied ' + n + ' receipt' + (n === 1 ? '' : 's') + ' to Google Drive'); }
+ catch(e) { if (interactive) toast(driveErr(e)); }
+ finally { driveBusy = false; render(); } }
+addEventListener('online', () => copyPending(false));
+
+/* ---------- Rumah Kita: each family's data lives in their own Google Drive ----------
+   rumah-data.json (in the "Rumah Kita" folder, shared between husband and wife) holds everything both see.
+   rumahkita.json in each person's hidden app folder holds their private money, settings and private items.
+   Every entry carries _t (last change time). Syncing merges entry by entry, newest wins, and deletions are remembered in `gone`. */
+const LITE_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata openid email profile';
+const GF = 'https://www.googleapis.com/drive/v3/files', GU = 'https://www.googleapis.com/upload/drive/v3/files', FOLDER = 'application/vnd.google-apps.folder';
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } };
+const lsPut = (k, v) => { try { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+let liteCfg = lsGet('rk:cfg', {}), gone = lsGet('rk:gone', {}), needTap = false, syncTimer = 0;
+const sync = {busy: false, again: false, err: '', at: lsGet('rk:syncAt', 0), ver: {}};
+const liteHome = () => !!(LITE && liteCfg.fileId && liteCfg.privId);
+const saveCfg = () => lsPut('rk:cfg', liteCfg);
+// _s marks when an entry was made (or restored). A deletion beats every change made before the entry was made again.
+function stampT(c, id, deleted, made){ if (!LITE) return; const t = Date.now();
+ if (deleted) { gone[c + '/' + id] = t; lsPut('rk:gone', gone); } else if (mem[c][id]) mem[c][id] = {...mem[c][id], _t: t, ...(made ? {_s: t} : {})};
+ liteDirty(); }
+function liteDirty(){ if (!LITE) return; lsPut('rk:dirty', 1); clearTimeout(syncTimer); syncTimer = setTimeout(() => liteSync(), 1500); }
+function saveTok(){ if (gTok && user) lsPut('rk:tok', {t: gTok, exp: gTokExp, u: user.email}); }
+function liteTok(){ if (gTok && Date.now() < gTokExp) return gTok; const s = lsGet('rk:tok', null);
+ if (s && user && s.u === user.email && Date.now() < s.exp) { gTok = s.t; gTokExp = s.exp; return gTok; } return ''; }
+async function gfetch(url, opt){ opt = opt || {}; const tok = liteTok(); if (!tok) { needTap = true; throw {code: 'expired'}; }
+ if (!navigator.onLine) throw {code: 'offline'};
+ const r = await fetch(url, {cache: 'no-store', ...opt, headers: {...(opt.headers || {}), Authorization: 'Bearer ' + tok}});
+ if (r.status === 401) { gTok = null; gTokExp = 0; lsPut('rk:tok', null); needTap = true; throw {code: 'expired'}; }
+ if (!r.ok) throw {code: 'http_' + r.status, status: r.status};
+ return r; }
+const gjson = async (url, opt) => (await gfetch(url, opt)).json();
+async function gCreate(meta, body){ if (body === undefined) return gjson(GF + '?fields=id', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(meta)});
+ const fd = new FormData(); fd.append('metadata', new Blob([JSON.stringify(meta)], {type: 'application/json'})); fd.append('file', body instanceof Blob ? body : new Blob([body], {type: 'application/json'}));
+ return gjson(GU + '?uploadType=multipart&fields=id,version', {method: 'POST', body: fd}); }
+const gRead = id => gjson(GF + '/' + id + '?alt=media');
+const gWrite = (id, doc) => gjson(GU + '/' + id + '?uploadType=media&fields=id,version', {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(doc)});
+const gMeta = id => gjson(GF + '/' + id + '?fields=version,trashed');
+function pruneGone(){ const cut = Date.now() - 120*864e5; Object.keys(gone).forEach(k => { if (gone[k] < cut) delete gone[k]; }); return gone; }
+function docOf(priv){ const cols = {};
+ COLS.forEach(c => { const o = {}; Object.entries(mem[c] || {}).forEach(([id, x]) => { if (!!x.priv === priv) o[id] = x; }); if (Object.keys(o).length) cols[c] = o; });
+ const d = {app: priv ? 'rumahkita-me' : 'rumahkita', v: 1, at: new Date().toISOString(), by: user ? user.email : '', cols, gone: pruneGone()};
+ if (priv) { d.cfg = {fileId: liteCfg.fileId, photosId: liteCfg.photosId, folderId: liteCfg.folderId, myPhotosId: liteCfg.myPhotosId}; d.money = myMoney; }
+ else d.meta = {photosId: liteCfg.photosId, folderId: liteCfg.folderId};
+ return d; }
+// Folds a copy from Drive into this phone. Returns whether anything changed here, and whether this phone has changes Drive lacks.
+function mergeDoc(doc, priv){ let changed = false, ahead = false; const rg = (doc && doc.gone) || {};
+ Object.entries(rg).forEach(([k, t]) => { if (!(gone[k] >= t)) gone[k] = t; });
+ Object.entries(gone).forEach(([k, t]) => { if (!(rg[k] >= t)) ahead = true; });
+ COLS.forEach(c => { const rc = ((doc && doc.cols) || {})[c] || {}, lc = mem[c] || (mem[c] = {});
+  const made = x => x._s || x._t || 0;
+  Object.entries(rc).forEach(([id, r]) => { const l = lc[id], g = gone[c + '/' + id] || 0, rt = r._t || 0, lt = l ? (l._t || 0) : 0;
+   if (g && g >= made(r)) { if (l && made(l) <= g) { delete lc[id]; changed = true; } else if (l) ahead = true; return; }
+   if (!l || rt > lt) { lc[id] = r; changed = true; } else if (lt > rt) ahead = true; });
+  Object.entries(lc).forEach(([id, l]) => { if (!!l.priv !== priv || rc[id]) return; const g = gone[c + '/' + id] || 0;
+   if (g && g >= made(l)) { delete lc[id]; changed = true; } else ahead = true; }); });
+ if (priv && doc && doc.money) { const rt = doc.money._t || 0, lt = myMoney._t || 0; if (rt > lt) { myMoney = doc.money; changed = true; } else if (lt > rt) ahead = true; }
+ lsPut('rk:gone', gone); return {changed, ahead}; }
+function liteApply(){ COLS.forEach(c => { lsSave(c); S[c] = Object.entries(mem[c]).map(([id, v]) => ({id, ...v})); }); lsPut(LSP + 'mymoney', myMoney); render(); }
+async function syncOne(id, priv, dirty){ const m = await gMeta(id); if (m.trashed) throw {code: 'trashed'}; let push = dirty, changed = false;
+ if (m.version !== sync.ver[id]) { const r = mergeDoc(await gRead(id), priv); changed = r.changed; push = push || r.ahead; }
+ if (push) { const w = await gWrite(id, docOf(priv)); sync.ver[id] = w.version; } else sync.ver[id] = m.version;
+ return changed; }
+async function liteSync(interactive){ if (!liteHome() || !user) return;
+ if (sync.busy) { sync.again = true; return; }
+ if (!navigator.onLine) { if (interactive) toast('You are offline. Changes are saved on this phone and sync when you are back online.', {icon: 'info'}); return; }
+ if (!liteTok()) { if (!interactive) { if (!needTap) { needTap = true; render(); } return; }
+  try { await getToken(); saveTok(); } catch(e) { toast(liteErr(e), {icon: 'err'}); return; } }
+ sync.busy = true; sync.again = false; const dirty = !!lsGet('rk:dirty', 0), before = sync.err + needTap; lsPut('rk:dirty', 0); let ch = false;
+ try { ch = await syncOne(liteCfg.fileId, false, dirty); ch = (await syncOne(liteCfg.privId, true, dirty)) || ch;
+  needTap = false; sync.err = ''; sync.at = Date.now(); lsPut('rk:syncAt', sync.at); if (interactive) toast('Synced with Google Drive', {icon: 'ok', ms: 2000}); }
+ catch(e) { if (dirty) lsPut('rk:dirty', 1); sync.err = e.code || 'error'; console.warn('sync', e); if (interactive || e.code === 'trashed') toast(liteErr(e), {icon: 'err'}); }
+ finally { sync.busy = false; if (ch) liteApply(); else if (before !== sync.err + needTap) render(); if (sync.again) setTimeout(() => liteSync(), 300); } }
+function liteErr(e){ const c = e && e.code; return c === 'expired' ? 'Google sign-in needs a tap. Press Sync now.' : c === 'offline' ? 'You are offline. Try again when you are connected.' : c === 'scopes' ? 'Tick every box on the Google screen so the app can use its own Drive folder, then try again.' : c === 'notours' ? 'That file is not a Rumah Kita home. Pick rumah-data.json.' : c === 'nofile' ? 'Pick the rumah-data.json file, then press Select.' : c === 'trashed' ? 'Your home file is in the Google Drive bin. Restore rumah-data.json in Drive.' : c === 'http_404' || c === 'http_403' ? 'Could not reach your home in Google Drive. It may be deleted or not shared with this account.' : c === 'noemail' ? 'Google did not share your email. Try signing in again.' : driveErr(e); }
+const syncAgo = () => sync.at ? ago(new Date(sync.at).toISOString()) : 'not yet';
+setInterval(() => { if (document.visibilityState === 'visible') liteSync(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!LITE) return; if (document.visibilityState === 'visible') liteSync(); else if (lsGet('rk:dirty', 0)) { clearTimeout(syncTimer); liteSync(); } });
+addEventListener('online', () => liteSync());
+addEventListener('focus', () => liteSync());
+
+// Sign-in, and finding this person's private file in their hidden app folder.
+async function liteSignIn(){ try { if (!window.google || !google.accounts) await loadGoogle(); const tok = await getToken();
+  const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {headers: {Authorization: 'Bearer ' + tok}})).json();
+  if (!u.email) throw {code: 'noemail'}; const email = u.email.toLowerCase(), prev = lsGet('rk:user', null);
+  if (prev && prev.email !== email) liteForget();
+  user = {email, name: u.given_name || u.name || ''}; lsPut('rk:user', user); saveTok(); await liteOpen(); }
+ catch(e) { if (!/popup_closed|cancel/.test(e && e.code || '')) toast(liteErr(e), {icon: 'err'}); } }
+async function ensurePriv(){ let pdoc = null;
+ if (liteCfg.privId) { try { pdoc = await gRead(liteCfg.privId); } catch(e) { if (e.code !== 'http_404') throw e; liteCfg.privId = ''; } }
+ if (!liteCfg.privId) { const l = await gjson(GF + '?spaces=appDataFolder&fields=files(id)&q=' + encodeURIComponent("name='rumahkita.json' and trashed=false"));
+  if (l.files && l.files[0]) { liteCfg.privId = l.files[0].id; pdoc = await gRead(liteCfg.privId); }
+  else liteCfg.privId = (await gCreate({name: 'rumahkita.json', parents: ['appDataFolder']}, JSON.stringify({app: 'rumahkita-me', v: 1, cols: {}, gone: {}}))).id; }
+ if (pdoc && pdoc.cfg) { Object.entries(pdoc.cfg).forEach(([k, v]) => { if (v && !liteCfg[k]) liteCfg[k] = v; }); }
+ saveCfg(); if (pdoc) { mergeDoc(pdoc, true); liteApply(); } }
+async function liteOpen(){ mode = 'loading'; render();
+ try { await ensurePriv(); if (!liteCfg.fileId) { mode = 'setup'; return render(); } mode = 'local'; render(); await liteSync(true); }
+ catch(e) { mode = liteCfg.fileId ? 'local' : 'setup'; render(); toast(liteErr(e), {icon: 'err'}); } }
+function liteForget(){ Object.keys(localStorage).filter(k => k.startsWith('rk-data:') || ['rk:cfg','rk:gone','rk:tok','rk:user','rk:dirty','rk:syncAt','rk:kid'].includes(k)).forEach(k => lsPut(k, null));
+ liteCfg = {}; gone = {}; myMoney = {}; sync.ver = {}; sync.at = 0; gTok = null; gTokExp = 0; kidId = ''; COLS.forEach(c => { mem[c] = {}; S[c] = []; }); }
+async function liteSignOut(){ if (lsGet('rk:dirty', 0) && liteHome()) { await liteSync(true); if (lsGet('rk:dirty', 0)) return toast('Some changes have not reached Google Drive yet. Go online and press Sync now first.', {icon: 'err', ms: 6000}); }
+ try { if (gTok && window.google && google.accounts) google.accounts.oauth2.revoke(gTok, () => {}); } catch(e) {}
+ liteForget(); user = null; mode = 'signin'; location.hash = '#home'; render(); toast('Signed out. Your home stays safe in Google Drive.', {icon: 'ok'}); }
+
+// Start a new home: a "Rumah Kita" folder with the data file and a Photos folder, in this person's Drive.
+async function liteStart(){ const hname = ($('#lsHome') || {}).value || '', myName = (($('#lsName') || {}).value || '').trim(), role = ($('#lsRole') || {}).value || '';
+ if (!myName) { const i = $('#lsName'); if (i) i.focus(); return toast('Type your name first.', {icon: 'info'}); }
+ const b = $('[data-act=litestart]'); if (b) { b.disabled = true; b.textContent = 'Setting up...'; }
+ try { if (!liteTok()) { await getToken(); saveTok(); } await ensurePriv();
+  const folder = await gCreate({name: 'Rumah Kita' + (hname.trim() ? ' (' + hname.trim() + ')' : ''), mimeType: FOLDER, description: 'Our Rumah Kita household app keeps its data and photos here.'});
+  const photos = await gCreate({name: 'Photos', mimeType: FOLDER, parents: [folder.id]});
+  liteCfg = {...liteCfg, folderId: folder.id, photosId: photos.id}; saveCfg();
+  if (!S.members.some(m => (m.email || '') === user.email)) api.add('members', {name: myName, role, email: user.email, color: COLORS[0], ex: false});
+  api.set('settings', 'home', {...strip(settings()), name: hname.trim()});
+  const f = await gCreate({name: 'rumah-data.json', parents: [folder.id], description: 'Rumah Kita household data. Please do not edit or move it.'}, JSON.stringify(docOf(false)));
+  liteCfg.fileId = f.id; sync.ver[f.id] = f.version; saveCfg(); await gWrite(liteCfg.privId, docOf(true)); lsPut('rk:dirty', 0);
+  mode = 'local'; location.hash = '#home'; render(); toast('Your home is ready. Invite your husband or wife under Household.', {icon: 'heart', ms: 6000}); }
+ catch(e) { toast(liteErr(e), {icon: 'err'}); render(); } }
+
+// Join: the spouse picks the shared data file (and the Photos folder) once, which lets the app open them.
+const joinIds = () => { const j = lsGet('rk:join', ''); return /^[\w-]+\.[\w-]+$/.test(j) ? j.split('.') : null; };
+const joinLink = () => location.origin + location.pathname + '?join=' + liteCfg.fileId + '.' + liteCfg.photosId;
+function pickDrive(tok, ids, title){ return new Promise((ok, no) => gapi.load('picker', {callback: () => { const P = google.picker;
+ const v = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(true).setMode(P.DocsViewMode.LIST);
+ if (ids && v.setFileIds) v.setFileIds(ids.join(',')); else v.setOwnedByMe(false).setQuery('rumah');
+ new P.PickerBuilder().setTitle(title).addView(v).enableFeature(P.Feature.MULTISELECT_ENABLED).setOAuthToken(tok).setDeveloperKey(lite.apiKey).setAppId(lite.appId)
+  .setCallback(d => { if (d.action === P.Action.PICKED) ok(d.docs || []); else if (d.action === P.Action.CANCEL) no({code: 'cancel'}); }).build().setVisible(true); }, onerror: () => no({code: 'not_loaded'})})); }
+async function liteJoin(){ try { const tok = await getToken(); saveTok(); const ids = joinIds();
+  const picked = await pickDrive(tok, ids, ids ? 'Tick both, then press Select' : 'Find rumah-data.json (shared with you), tick it, press Select');
+  const file = picked.find(d => d.mimeType !== FOLDER && /rumah-data/i.test(d.name || '')) || picked.find(d => d.mimeType !== FOLDER);
+  if (!file) throw {code: 'nofile'}; await ensurePriv();
+  const doc = await gRead(file.id); if (!doc || doc.app !== 'rumahkita') throw {code: 'notours'};
+  const ph = picked.find(d => d.mimeType === FOLDER), meta = doc.meta || {};
+  liteCfg = {...liteCfg, fileId: file.id, folderId: meta.folderId || '', photosId: ph ? ph.id : meta.photosId || ''}; saveCfg();
+  mergeDoc(doc, false); liteApply(); await gWrite(liteCfg.privId, docOf(true)); lsPut('rk:join', null);
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch(e) {}
+  mode = 'local'; location.hash = '#home'; render(); toast('Welcome home!' + (meId() ? '' : ' Tap your name at the top so the app knows it is you.'), {icon: 'heart', ms: 6000}); }
+ catch(e) { if (e.code !== 'cancel') toast(liteErr(e), {icon: 'err'}); } }
+
+// Invite: share the data file and Photos folder with the spouse's Google account. Google emails them the join link.
+function inviteForm(){ if (!liteHome()) return; const adults = S.members.filter(m => m.role !== 'Child' && m.id !== meId());
+ openSheet({title: 'Invite to Rumah Kita', submit: 'Send invite', body:
+  '<p class="note" style="margin-top:0">Google Drive shares your home with them and emails a link. They open it, sign in with that Google account, and tick the two items it shows.</p>' +
+  field('Their Google email', inp('iemail', (adults.find(m => m.email && !m.joined) || {}).email || '', 'type="email" required placeholder="name@gmail.com" autocomplete="off"')) +
+  field('Their name', inp('iname', (adults[0] || {}).name || '', 'placeholder="e.g. Mama"')) +
+  field('Role', '<select name="irole">' + ROLES.filter(r => r !== 'Child').map(r => opt(r, r, (adults[0] || {}).role || (me() && me().role === 'Husband' ? 'Wife' : 'Husband'))).join('') + '</select>') +
+  '<label>Or send the link yourself</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m" style="word-break:break-all">' + esc(joinLink()) + '</div></div><button type="button" class="btn ghost sm" id="invCopy">Copy</button></div><p class="note">The link only works for people you shared with above.</p>',
+  onSubmit: async f => { const email = f.iemail.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { f.iemail.focus(); return false; }
+   const ok = $('#sheetOk'); ok.disabled = true; ok.textContent = 'Sharing...';
+   try { if (!liteTok()) { await getToken(); saveTok(); }
+    const msg = 'Join our home on Rumah Kita: ' + joinLink() + ' (open it on your phone and sign in with this Google account)';
+    const share = (id, mail) => gjson(GF + '/' + id + '/permissions?fields=id&sendNotificationEmail=' + mail + (mail ? '&emailMessage=' + encodeURIComponent(msg) : ''), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type: 'user', role: 'writer', emailAddress: email})});
+    if (liteCfg.photosId) await share(liteCfg.photosId, false); await share(liteCfg.fileId, true);
+    const m = S.members.find(x => (x.email || '').toLowerCase() === email) || S.members.find(x => x.name && x.name.toLowerCase() === f.iname.value.trim().toLowerCase());
+    if (m) api.upd('members', m.id, {email}); else if (f.iname.value.trim()) api.add('members', {name: f.iname.value.trim(), role: f.irole.value, email, color: COLORS[S.members.length % COLORS.length], ex: false});
+    toast('Invite sent to ' + email + '. Google emails them the link.', {icon: 'ok', ms: 5000}); }
+   catch(e) { ok.disabled = false; ok.textContent = 'Send invite'; toast(liteErr(e), {icon: 'err'}); return false; } } });
+ $('#invCopy').onclick = async () => { try { await navigator.clipboard.writeText(joinLink()); toast('Link copied', {icon: 'ok', ms: 2000}); } catch(e) { toast('Could not copy. Press and hold the link instead.'); } }; }
+
+// Photos and receipts go to the shared Photos folder (private ones to the hidden app folder).
+async function liteUpload(blob, type, name, priv){ const nm = (name || 'photo').replace(/[\\/:*?"<>|]/g, '-').slice(0, 100), up = p => gCreate({name: nm, parents: [p], mimeType: type}, blob);
+ if (!liteTok()) { await getToken(); saveTok(); }
+ if (priv) return (await up('appDataFolder')).id;
+ if (liteCfg.photosId) { try { return (await up(liteCfg.photosId)).id; } catch(e) { if (e.status !== 404 && e.status !== 403) throw e; } }
+ if (!liteCfg.myPhotosId) { liteCfg.myPhotosId = (await gCreate({name: 'Rumah Kita photos', mimeType: FOLDER})).id; saveCfg(); }
+ return (await up(liteCfg.myPhotosId)).id; }
+function liteSetup(){ const inv = joinIds();
+ return '<div class="card" style="margin-top:8px"><h3>' + (inv ? 'You were invited' : 'Welcome, ' + esc(user.name || user.email)) + '</h3>' +
+  (inv ? '<p class="note" style="margin-top:0">Your family shared their home with you. Tap Join, then tick both items Google shows and press Select.</p><button class="btn" data-act="litejoin">Join our home</button>' :
+  '<p class="note" style="margin-top:0">Start a new home. The app makes a "Rumah Kita" folder in your Google Drive for your family\'s data and photos. Nobody else can see it, not even the app maker.</p>' +
+  field('Home name (optional)', '<input id="lsHome" placeholder="e.g. Rumah Ali">') + '<div class="two"><div>' + field('Your name', '<input id="lsName" value="' + esc(user.name || '') + '" placeholder="e.g. Ayah">') + '</div><div>' + field('You are', '<select id="lsRole">' + ROLES.filter(r => r !== 'Child').map(r => opt(r, r, 'Husband')).join('') + '</select>') + '</div></div>' +
+  '<button class="btn" data-act="litestart" style="margin-top:10px">Start our home</button>') + '</div>' +
+  '<div class="card"><h3>' + (inv ? 'Or start your own home' : 'Joining your family?') + '</h3><p class="note" style="margin-top:0">' + (inv ? 'Only if you are not part of the family that invited you.' : 'Ask your husband or wife to invite you from Household. Open the link from Google\'s email on this phone. Got the file already?') + '</p>' +
+  (inv ? '<button class="btn ghost" data-act="litefresh">Start my own instead</button>' : '<button class="btn ghost" data-act="litejoin">Find it in Google Drive</button>') + '</div>' +
+  '<p class="note">Signed in as ' + esc(user.email) + '. <button type="button" class="link" data-act="signout">Sign out</button></p>'; }
+
+function receiptForm(r){ r = r || {date: today(), cat: 'lifestyle'};
+ openSheet({item: r, col: 'tax', title: r.id ? 'Tax receipt' : 'Add tax receipt', submit: r.id ? 'Save' : 'Save receipt', body:
+ (r.file ? '<div style="margin:4px 0 8px">'+(String(r.file.type).startsWith('image/') ? '<a id="rOpen" href="#" ><img id="rImg" src="'+esc(r.file.thumb||'')+'" alt="Receipt" style="max-height:260px;min-width:80px;border-radius:12px;background:var(--card)"></a>' : '<button type="button" class="btn ghost" id="rOpenPdf">Open '+esc(r.file.name || 'PDF')+'</button>')+'</div><p style="margin:0 0 6px"><button type="button" class="link" id="rShare">Save or share this receipt (Google Drive, WhatsApp...)</button></p>' : '') +
+ (r.drive && safeUrl(r.drive.url) ? '<p style="margin:0 0 6px"><a class="link" href="'+esc(safeUrl(r.drive.url))+'" target="_blank" rel="noopener">Open the copy in Google Drive</a></p>' : '') +
+ field(r.file ? 'Replace photo or PDF' : 'Photo or PDF of the receipt', '<input type="file" name="file" accept="image/*,application/pdf">') +
+ '<div class="two"><div>'+field('Amount (RM)', inp('amt', r.amt, 'inputmode="decimal" required placeholder="0.00"'))+'</div><div>'+field('Date', inp('date', r.date, 'type="date"'))+'</div></div>' +
+ field('Relief category', '<select name="cat">'+RELIEF.map(x => opt(x[0], x[1], r.cat)).join('')+'</select>') +
+ field('Shop or provider', inp('merchant', r.merchant, 'placeholder="e.g. Popular, Klinik Mediviron" autocomplete="off"')) +
+ field('Claimed by', '<select name="who">'+memberOpts(r.who,'Not set')+'</select>') + '<div id="upmsg" class="note"></div>',
+ onDelete: r.id ? () => { api.del('tax', r.id); delFile(r.file); toast('Receipt deleted'); } : null,
+ onSubmit: async f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {amt, date: f.date.value || today(), cat: f.cat.value, merchant: f.merchant.value.trim(), who: f.who.value};
+  const file = f.file && f.file.files[0];
+  const tokP = file && driveReady() && navigator.onLine ? getToken() : null; if (tokP) tokP.catch(() => {});
+  if (file) { $('#upmsg').textContent = 'Preparing ' + file.name + '...'; $('#sheetOk').disabled = true;
+   try { const p = await prepFile(file); d.file = await putFile(p.blob, p.type, file.name, p.thumb); d.blob = p.blob; if (r.file) delFile(r.file); }
+   catch(e) { $('#sheetOk').disabled = false; $('#upmsg').textContent = e && e.code === 'too_large' ? 'That PDF is over 4.5 MB. Try a photo of it instead.' : e && e.code === 'unsupported_type' ? 'Use a photo (JPG, PNG) or a PDF.' : 'Could not read that file. Try again.'; return false; } }
+  const blob = d.blob; delete d.blob; if (d.file) d.drive = null; const id = r.id || rid();
+  if (r.id) api.upd('tax', r.id, d); else api.set('tax', id, {...d, ex:false});
+  if (tokP && blob) { const tt = toast('Receipt saved. Copying to Google Drive...', {icon:'busy'}); const go = () => tokP.then(tok => copyOne(tok, {...r, ...d, id}, blob)).then(g => tt.update('Copied to Google Drive', {action: {label:'Open', fn: () => window.open(g.url, '_blank')}}), e => tt.update(driveErr(e) + ' It will copy later.', {icon:'err', action: {label:'Retry', fn: () => copyPending(true)}})); go(); }
+  else toast(file && driveCfg().root ? 'Receipt saved. It will copy to Google Drive when you are online.' : 'Receipt saved'); } });
+ if (r.file) { const show = async () => { try { return await getFileUrl(r.file); } catch(e) { toast('This receipt has not downloaded yet. Go online once.'); return ''; } };
+  const img = $('#rImg'); if (img) show().then(u => { if (u && $('#rImg') === img) img.src = u; });
+  const ro = $('#rOpen'); if (ro) ro.onclick = async e => { e.preventDefault(); const u = await show(); if (u) window.open(u, '_blank'); };
+  const rp = $('#rOpenPdf'); if (rp) rp.onclick = async () => { const u = await show(); if (u) window.open(u, '_blank'); };
+  $('#rShare').onclick = () => shareFile(r); } }
+
+/* ---------- privacy screen for amounts ---------- */
+const EYE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>';
+function toggleMoney(){ hideMoney = !hideMoney; try { localStorage.setItem('rk:hideMoney', hideMoney ? '1' : '0'); } catch(e) {} render(); toast(hideMoney ? 'Amounts hidden' : 'Amounts showing', {icon:'info', ms: 2000}); }
+
+/* ---------- day / night ---------- */
+const THEME_ICON = {auto:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>', light:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>', dark:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>'};
+const themePref = () => { try { return localStorage.getItem('rk:theme') || 'auto'; } catch(e) { return 'auto'; } };
+const themeName = () => ({auto:'Auto (follows phone)', light:'Day', dark:'Night'})[themePref()];
+function applyTheme(){ const t = themePref(); if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+ const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#7f4a37' : '#c97a5b'; }
+function setTheme(t){ try { localStorage.setItem('rk:theme', t); } catch(e) {} applyTheme(); render(); }
+function cycleTheme(){ const order = ['auto','light','dark']; setTheme(order[(order.indexOf(themePref()) + 1) % 3]); toast('Theme: ' + themeName(), {icon:'info', ms: 2500}); }
+applyTheme(); try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch(e) {}
+
+function settingsForm(){ const s = settings();
+ openSheet({title:'Household', submit:'Save', body:
+ '<label>Look</label><div class="chips" style="margin-bottom:0">'+[['auto','Auto'],['light','Day'],['dark','Night']].map(([v,l]) => '<button type="button" class="chip'+(themePref()===v?' on':'')+'" data-themeset="'+v+'">'+THEME_ICON[v]+l+'</button>').join('')+'</div><p class="note">Auto follows your phone\'s dark mode. Saved on this phone only.</p>' +
+ field('Household name', inp('hname', s.name, 'placeholder="e.g. Rumah Akeep"')) +
+ (me() ? '<label>My money ('+esc(me().name)+')</label><div class="two"><div>'+field('Take-home income (RM), private', inp('myinc', myMoney.income, 'inputmode="decimal" placeholder="After EPF, SOCSO, PCB"'))+'</div><div>'+field('Regular chip-in each month (RM)', inp('mychip', me().chip, 'inputmode="decimal" placeholder="Each month"'))+'</div></div>'+field('I transfer it on day', inp('mychipday', me().chipDay, 'inputmode="numeric" placeholder="e.g. 25 (payday)"'))+(me().role === 'Husband' && spouse() ? '<div class="two"><div>'+field('Nafkah to '+esc(spouse().name)+' (RM)', inp('mynaf', me().nafkah, 'inputmode="decimal" placeholder="Each month"'))+'</div><div>'+field('Paid on day', inp('mynafday', me().nafkahDay, 'inputmode="numeric" placeholder="e.g. 25"'))+'</div></div><p class="note">Nafkah is hers alone. When you tick it paid, it counts in '+esc(spouse().name)+'\'s own income, not the household pot. She sees the amount you pay her.</p>' : '')+'<p class="note">Only you can see your income. Your chip-in is shown to both of you and funds the household pot.</p>' + zakatFields() : '') +
+ '<label>Family members</label>' + (S.members.length ? S.members.map(m => '<div class="row" style="flex-wrap:wrap">'+av(m.id)+'<div class="main" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,8em);gap:8px"><input name="mn_'+esc(m.id)+'" value="'+esc(m.name)+'" aria-label="Name"><select name="mr_'+esc(m.id)+'" aria-label="Role">'+opt('', 'Role', m.role || '')+ROLES.map(r => opt(r, r, m.role)).join('')+'</select><input name="me_'+esc(m.id)+'" value="'+esc(m.email)+'" type="email" placeholder="Google email they sign in with" aria-label="Google email" style="grid-column:1/-1"'+(m.role === 'Child' ? ' hidden' : '')+'><label class="mini"><span>Birthday'+(m.bday ? ' <span class="m">· '+esc(ageTxt(m))+'</span>' : '')+'</span><input type="date" name="mb_'+esc(m.id)+'" value="'+esc(m.bday||'')+'"></label><label class="mini"'+(m.role === 'Child' ? ' hidden' : '')+'>'+'<span>Anniversary'+(m.anniv ? ' <span class="m">· '+esc(annTxt(m.anniv))+'</span>' : '')+'</span><input type="date" name="ma_'+esc(m.id)+'" value="'+esc(m.anniv||'')+'"></label></div>'+(m.id === meId() ? '<span class="tag ok">You</span>' : '<button type="button" class="link" data-rm="'+esc(m.id)+'" style="color:var(--chili)">Remove</button>')+'</div>').join('') + '<p class="note">Give each adult the Google email they sign in with, so the app knows who is who. Children need only a name.</p>' : '<p class="note">Nobody added yet.</p>') +
+ field('Add someone', '<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,7em) auto">'+inp('newm','','placeholder="Name" autocomplete="off"')+'<select name="newr" aria-label="Role">'+ROLES.map(r => opt(r, r, S.members.length ? 'Child' : '')).join('')+'</select><button type="button" class="btn" id="addm">Add</button></div>') +
+ '<div class="colors" style="margin-top:10px">'+COLORS.map((c,i) => '<label><input type="radio" name="mc" value="'+c+'"'+(i === S.members.length % COLORS.length ? ' checked' : '')+'><span style="background:'+c+'"></span></label>').join('')+'</div>' +
+ '<label>Try it out</label><div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn ghost" id="exLoad">Fill with example data</button><button type="button" class="btn ghost" id="exClear">Remove example data</button></div>' +
+ (S.members.some(m => m.role === 'Child') ? '<label>Kids view</label><div class="row" style="border:0;padding-top:0;flex-wrap:wrap;gap:8px"><div class="main" style="flex-basis:100%"><div class="m">Hand this phone to a child: they only see their chores, points, notes and wishes. Leaving needs the parent PIN.</div></div>'+S.members.filter(m => m.role === 'Child').map(m => '<button type="button" class="btn ghost" data-kid="'+esc(m.id)+'">Open '+esc(m.name)+'\'s view</button>').join('')+'<button type="button" class="link" data-act="kidpin">'+(settings().kidPin ? 'Change PIN' : 'Set PIN')+'</button></div>' : '') + '<label>Bin</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deleted entries wait here for 30 days so you can bring them back. '+(S.trash.length ? S.trash.length + ' in the Bin now.' : 'Empty now.')+'</div></div><button type="button" class="btn ghost" data-act="bin">Open Bin</button></div>' + '<label>Start fresh</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deletes every chore, bill, spending, saving, receipt, event, meal, list and grocery item for both of you. Keeps family members who have an email, the household name, and your Drive folder.</div></div><button type="button" class="btn ghost" id="wipeAll" style="color:var(--chili)">Delete everything</button></div>' +
+ (driveAvail() ? '<label>Google Drive copy of receipts</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">'+(s.drive && s.drive.root ? esc(s.drive.name || 'Chosen folder') : 'No folder chosen')+'</div><div class="m">'+(s.drive && s.drive.root ? (pickedHere() ? 'Connected on this phone. New receipts copy there by themselves.' : 'Not connected on this phone yet. Tap Connect and pick the same folder.') : 'Pick your shared receipts folder. Each of you does this once on your own phone.')+'</div></div><button type="button" class="btn ghost" data-act="drivepick">'+(s.drive && s.drive.root ? (pickedHere() ? 'Change' : 'Connect') : 'Choose')+'</button></div>' : '') +
+ (LITE && user ? '<label>Google Drive</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">Signed in as '+esc(user.email)+'</div><div class="m">Saved in the Rumah Kita folder in Google Drive and on this phone. Last synced '+esc(syncAgo())+'.'+(sync.err && sync.err !== 'offline' ? ' '+esc(liteErr({code: sync.err})) : '')+'</div></div><button type="button" class="btn ghost sm" data-act="litesync">Sync now</button></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn ghost" data-act="invite">Invite husband or wife</button>'+(liteCfg.folderId ? '<a class="btn ghost" style="text-decoration:none" href="https://drive.google.com/drive/folders/'+esc(liteCfg.folderId)+'" target="_blank" rel="noopener">Open Drive folder</a>' : '')+'</div><p class="note">Only the two of you can see the shared data. Money marked private stays in your own Drive. <button type="button" class="link" data-act="signout">Sign out</button></p>' : '<p class="note">'+(user ? 'Signed in as '+esc(user.email)+'. Everything syncs between your phones and works offline. <button type="button" class="link" data-act="signout">Sign out</button>' : 'Demo mode: changes stay in this browser only.')+'</p>') +
+ (!LITE && 'Notification' in window ? '<label>Phone notifications</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">'+(Notification.permission === 'granted' ? 'On for this phone' : 'Off')+'</div><div class="m">Get a nudge when someone assigns you a chore.</div></div>'+(Notification.permission === 'granted' ? '' : '<button type="button" class="btn ghost" data-act="notify">Turn on</button>')+'</div>' : '') +
+ '<p class="note">To install: open this page in Chrome on Android and tap Install app (or menu, Add to Home screen). On iPhone, open it in Safari, tap Share, then Add to Home Screen.</p>',
+ onSubmit: f => { S.members.forEach(m => { const el = f['mn_'+m.id]; if (!el) return; const n = el.value.trim() || m.name, r = f['mr_'+m.id].value, e = f['me_'+m.id].value.trim().toLowerCase(); const bd = f['mb_'+m.id] ? f['mb_'+m.id].value : (m.bday||''), an = f['ma_'+m.id] && r !== 'Child' ? f['ma_'+m.id].value : (m.anniv||''); if (n !== m.name || r !== (m.role||'') || e !== (m.email||'') || bd !== (m.bday||'') || an !== (m.anniv||'')) api.upd('members', m.id, {name: n, role: r, email: e, bday: bd, anniv: an});
+  if (an && an !== (m.anniv||'')) { const sp2 = S.members.find(x => x.id !== m.id && ADULT(x) && x.role !== 'Child' && ((m.role === 'Husband' && x.role === 'Wife') || (m.role === 'Wife' && x.role === 'Husband'))); if (sp2 && !sp2.anniv && !(f['ma_'+sp2.id] && f['ma_'+sp2.id].value)) api.upd('members', sp2.id, {anniv: an}); } });
+  if (f.myinc && me()) { const inc = num(f.myinc.value), chip = num(f.mychip.value); if (inc !== (myMoney.income||0)) saveMyMoney({income: inc}); if (chip !== (me().chip||0)) api.upd('members', me().id, {chip}); const cd = Math.min(31, Math.max(0, Math.round(num(f.mychipday.value)))) || 0; if (cd !== (me().chipDay||0)) api.upd('members', me().id, {chipDay: cd});
+   if (f.mynaf) { const na = num(f.mynaf.value), nd = Math.min(31, Math.max(0, Math.round(num(f.mynafday.value)))) || 0; if (na !== (me().nafkah||0) || nd !== (me().nafkahDay||0) || (na && me().nafkahTo !== spouse().id)) api.upd('members', me().id, {nafkah: na, nafkahDay: nd, nafkahTo: na ? spouse().id : ''}); }
+   saveZakat(f); }
+  addMember(f); api.set('settings', 'home', {...strip(settings()), name: f.hname.value.trim()}); } });
+ const f = $('#sheetForm').elements;
+ $('#addm').onclick = () => { addMember(f); setTimeout(settingsForm, 60); };
+ document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { if (b.dataset.arm) { api.del('members', b.dataset.rm); setTimeout(settingsForm, 60); } else { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; } });
+ if (f.zon) { f.zon.onchange = () => { $('#zbox').hidden = !f.zon.checked; }; f.zst.onchange = () => { const n = NISAB.find(x => x[0] === f.zst.value); f.znis.value = n && n[1] ? n[1] : ''; }; }
+ $('#exLoad').onclick = () => { loadExamples(); closeSheet(); };
+ $('#exClear').onclick = () => { let n = 0; COLS.forEach(c => S[c].filter(x => x.ex).forEach(x => { if (c === 'members' && x.email) { api.upd('members', x.id, {ex: false, chip: 0}); return; } n++; delFile(x.file); api.del(c, x.id, true); })); closeSheet(); toast(n ? 'Removed ' + n + ' example entries' : 'No example data left', {icon: n ? 'ok' : 'info'}); };
+ $('#wipeAll').onclick = e => { const b = e.currentTarget; if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to delete all'; return; } closeSheet(); wipeAll(); };
+}
+async function wipeAll(){ const t = toast('Deleting everything…', {icon:'busy', ms: 0}); let n = 0;
+ for (const c of COLS) for (const x of [...S[c]]) { if (c === 'settings') continue; if (c === 'members' && x.email) { if (x.chip || x.ex) api.upd('members', x.id, {chip: 0, ex: false}); continue; } n++; api.del(c, x.id, true); }
+ if (fs) { try { for (const col of [P('files'), PC('files')]) { const s = await FB.getDocs(col); s.docs.forEach(d => guard(FB.deleteDoc(d.ref))); } } catch(e) {} } else demoFiles.clear();
+ t.update ? t.update('Deleted ' + n + ' entries. Fresh start!', {icon:'ok', ms: 3500}) : toast('Deleted ' + n + ' entries. Fresh start!');
+ location.hash = '#home'; render();
+}
+function addMember(f){ const n = f.newm.value.trim(); if (!n) return; const c = [...f.mc].find(r => r.checked); const first = !S.members.length && user; api.add('members', {name: n, color: c ? c.value : COLORS[0], role: f.newr ? f.newr.value : '', email: first ? user.email.toLowerCase() : '', ex:false}); f.newm.value = ''; }
+
+/* ---------- views ---------- */
+const activeBills = (k, f) => S.bills.filter(b => (!b.ends || b.ends >= k) && (f ? f(b) : mineOrHome(b)));
+const monthSpend = (k, f) => S.spend.filter(x => ym(x.date) === k && (f ? f(x) : mineOrHome(x)));
+const sum = (a, f) => a.reduce((t, x) => t + (Number(f ? f(x) : x) || 0), 0);
+const choreOpen = c => !(c.freq === 'once' && c.doneAt);
+const nowHM = () => { try { return new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(new Date()); } catch(e) { const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); } };
+// On-time-only chores (like solat): past their time they are missed, not late.
+const missedNow = c => c.strict && choreOpen(c) && !!c.due && (c.due < today() || (c.due === today() && !!c.byTime && nowHM() > c.byTime));
+// After their day, on-time-only chores log a miss and move to the next day they are due.
+function rollMissed(){ const t = today(); S.chores.filter(c => c.strict && choreOpen(c) && c.due && c.due < t).forEach(c => {
+ const done = [...(c.done||[])]; let d = c.due, n = 0; const who = c.who || '';
+ if (c.freq === 'once') { if (!done.some(e => e.missed && e.due === d)) done.push({d, by: who, p: 0, due: d, missed: true}); api.upd('chores', c.id, {done: done.slice(-1000), doneAt: d, missed: true}, true); return; }
+ const step = x => c.freq === 'daily' ? addDays(x,1) : c.freq === 'weekly' ? addDays(x,7) : c.freq === 'biweekly' ? addDays(x,14) : (() => { const k = addMonths(ym(x),1); return k + '-' + String(Math.min(pd(c.due).getDate(), daysIn(k))).padStart(2,'0'); })();
+ while (d < t && n < 400) { if (!done.some(e => e.missed && e.due === d)) done.push({d, by: who, p: 0, due: d, missed: true}); d = step(d); n++; }
+ api.upd('chores', c.id, {done: done.slice(-1000), due: d}, true); }); }
+const sortChores = a => a.slice().sort((x,y) => (x.due||'').localeCompare(y.due||''));
+function choreRow(c){ const miss = missedNow(c); const [l, cls] = c.freq === 'once' && c.doneAt ? [c.missed ? 'Missed' : 'Done '+dShort(c.doneAt), c.missed ? 'late' : 'ok'] : miss ? ['Missed', 'late'] : dueLabel(c.due || today());
+ return '<div class="row'+(c.newFor && c.newFor === meId() ? ' fresh' : '')+'">'+(c.file && c.file.thumb ? '<div class="thumb sm"><img src="'+esc(c.file.thumb)+'" alt=""></div>' : av(c.who))+'<div class="main" data-edit-chore="'+esc(c.id)+'"><div class="t">'+esc(c.title)+'</div>'+(c.note ? '<div class="m" style="color:var(--muted)">'+esc(c.note.split('\n')[0].slice(0, 80))+'</div>' : '')+'<div class="m">'+(c.by && c.by !== c.who && member(c.by) ? esc(mName(c.by))+' → '+esc(mName(c.who)) : esc(mName(c.who)))+' · '+esc(FREQ[c.freq]||'')+(c.rotate?', taking turns':'')+(c.verify ? ', checked' : '')+(c.needPhoto ? ', photo' : '')+(c.strict ? ', on time only'+(c.byTime ? ' by '+esc(fmtTime(c.byTime)) : '') : '')+(c.pts ? ' · '+esc(c.pts)+' pt'+(c.pts==1?'':'s') : '')+'</div></div><span class="tag '+cls+'">'+esc(l)+'</span>'+(miss ? '' : choreOpen(c) ? '<button class="chk" data-done="'+esc(c.id)+'" aria-label="Mark done">'+CHECK+'</button>' : '<button class="chk on" data-undone="'+esc(c.id)+'" aria-label="Mark not done">'+CHECK+'</button>')+'</div>'; }
+function billDue(b, k){ return k + '-' + String(Math.min(b.day||1, daysIn(k))).padStart(2,'0'); }
+function billRow(b, k){ const paid = b.paid && b.paid[k]; const due = billDue(b, k); const n = diff(due);
+ const [l, cls] = paid ? ['Paid','ok'] : n < 0 ? ['Late','late'] : n <= 7 ? [n === 0 ? 'Due today' : 'Due '+dShort(due),'soon'] : ['Due '+dShort(due),''];
+ let left = ''; if (b.ends) { const [ey,em] = b.ends.split('-').map(Number), [cy,cm] = k.split('-').map(Number); const ml = (ey*12+em) - (cy*12+cm) + 1; left = ml > 0 ? ' · ' + ml + ' month' + (ml === 1 ? '' : 's') + ' left' : ''; }
+ return '<div class="row"><div class="main" data-edit-bill="'+esc(b.id)+'" data-k="'+k+'"><div class="t">'+esc(b.name)+'</div><div class="m">'+clipMark((b.rcpt||{})[k])+esc(b.kind||'Bill')+(b.goalId && byId('goals', b.goalId) ? ' → '+esc(byId('goals', b.goalId).name) : '')+left+(b.who ? ' · '+esc(mName(b.who)) : '')+scopeTag(b)+'</div></div><div style="text-align:right"><div class="amt">'+rm2(b.amt)+'</div><span class="tag '+cls+'">'+esc(l)+'</span></div><button class="chk'+(paid?' on':'')+'" data-paid="'+esc(b.id)+'" data-k="'+k+'" aria-label="'+(paid?'Mark unpaid':'Mark paid')+'">'+CHECK+'</button></div>'; }
+const ART = '<svg class="art" viewBox="0 0 132 96" aria-hidden="true"><ellipse cx="66" cy="88" rx="52" ry="6" fill="var(--layer)"/><path d="M14 84c10-14 26-18 40-12s30 4 44-6 24-4 22 18z" fill="var(--sageSoft)"/><g transform="translate(3 3)" fill="var(--layer)"><path d="M36 46 66 20l30 26v36H36z"/></g><path d="M36 46 66 20l30 26v36H36z" fill="var(--card)"/><path d="M30 48 66 16l36 32-5 5-31-27-31 27z" fill="var(--pandan)"/><rect x="58" y="58" width="16" height="24" rx="3" fill="var(--mango)"/><rect x="42" y="52" width="11" height="11" rx="2" fill="var(--peach)"/><rect x="79" y="52" width="11" height="11" rx="2" fill="var(--peach)"/><circle cx="108" cy="22" r="8" fill="var(--mango)" opacity=".7"/></svg>';
+const empty = (t, s, btn, act) => '<div class="empty">'+ART+'<b>'+t+'</b>'+s+(btn ? '<div style="margin-top:12px"><button class="btn" data-act="'+act+'">'+btn+'</button></div>' : '')+'</div>';
+
+// Money in and out for a month. view 'home' = household pot, 'me' = my own money.
+function moneyParts(k, view){ const sv = savedIn(k, view);
+ const p = view === 'home' ? [['Commitments', sum(activeBills(k, fromPot), b => b.amt), '#f6d37f'], ['Spent', sum(monthSpend(k, fromPot), x => x.amt), '#7d3a26'], ...(givenFrom('home', k) ? [['Given to family', Math.max(0, givenFrom('home', k) - repaidTo('home', k)), '#d9a98f']] : [])]
+  : [['Chip-in', myChip(k), '#fff1e2'], ...(nafOut(k) ? [['Nafkah', nafOut(k), '#e8b4a0']] : []), ...(zakatOut(k) ? [['Zakat', zakatOut(k), '#a9c4a0']] : []), ...(givenFrom(meId(), k) ? [['Given to family', Math.max(0, givenFrom(meId(), k) - repaidTo(meId(), k)), '#d9a98f']] : []), ['My commitments', sum(activeBills(k, fromMe), b => b.amt), '#f6d37f'], ['My spending', sum(monthSpend(k, fromMe), x => x.amt), '#7d3a26']];
+ return sv ? [...p, ['Saved', sv, '#8fb08a']] : p; }
+// Money put into savings goals this month (withdrawals count back). Goals follow their Paid from.
+const savedIn = (k, view) => sum(S.goals.filter(g => view === 'me' ? fromMe(g) : fromPot(g)), g => sum((g.log||[]).filter(l => l.d && !l.bill && ym(l.d) === k), l => Number(l.a) || 0));
+const incOf = (k, view) => view === 'me' ? (Number(myMoney.income) || 0) + nafIn(k) : potIn(k);
+const CARRY_START = '2026-11';
+// Starting point for carry forward: a month and what was already there at its start. Set with "Adjust balance".
+const opening = view => { const o = view === 'me' ? myMoney.opening : settings().opening; return o && o.k ? {k: o.k, amt: Number(o.amt) || 0, at: o.at, mode: o.mode} : {k: CARRY_START, amt: 0}; };
+// What was not spent or saved in earlier months rolls into this month (a shortfall rolls too).
+// A month's leftover only carries once someone confirms it (yes, a corrected figure, or start fresh). Until then nothing carries.
+const carryOk = view => (view === 'me' ? myMoney.carryOk : settings().carryOk) || {};
+function carryIn(k, view){ const o = opening(view); if (k < o.k) return 0; if (k === o.k) return o.amt; const ok = carryOk(view)[addMonths(k, -1)]; return ok ? (ok.t === 'fresh' ? 0 : Number(ok.amt) || 0) : 0; }
+// The month before k is waiting for a yes/no on its leftover.
+const closePending = (k, view) => { const pk = addMonths(k, -1); return k <= ym(today()) && pk >= opening(view).k && !carryOk(view)[pk] ? pk : null; };
+function setCarry(view, pk, d){ const prev = carryOk(view), nx = {...prev, [pk]: {...d, at: today(), by: meId() || ''}};
+ if (view === 'me') saveMyMoney({carryOk: nx}); else api.set('settings', 'home', {...strip(settings()), carryOk: nx});
+ return () => view === 'me' ? saveMyMoney({carryOk: prev}) : api.set('settings', 'home', {...strip(settings()), carryOk: prev}); }
+function closeAsk(k, view){ const pk = closePending(k, view); if (!pk) return ''; const left = leftNow(pk, view), pm = mLabel(pk).split(' ')[0];
+ return '<div class="ask"><b>'+esc(pm)+' is closed. '+(view === 'me' ? 'You' : 'The household pot')+' ended with '+(left < 0 ? 'a shortfall of ' : '')+rm2(Math.abs(left))+(left < 0 ? '' : ' left')+'.</b><span>Is that right? If someone forgot to log spending, fix it first or type the real figure.</span><div class="acts"><button type="button" class="btn" data-carry="yes" data-v="'+view+'" data-pk="'+pk+'">Yes, carry it over</button><button type="button" class="btn ghost" data-carry="fix" data-v="'+view+'" data-pk="'+pk+'">Not right</button><button type="button" class="btn ghost" data-carry="fresh" data-v="'+view+'" data-pk="'+pk+'">Start fresh</button></div></div>'; }
+function carryFixForm(view, pk){ const left = leftNow(pk, view), pm = mLabel(pk).split(' ')[0];
+ openSheet({title: 'What was really left in ' + pm + '?', submit: 'Carry this over', body:
+  '<p class="note" style="margin-top:0">The app worked out '+rm2(left)+' from what was logged. If spending was missed, you can <button type="button" class="link" data-goto-month="'+pk+'">open '+esc(pm)+' and add it</button>, or just type the real amount here.</p>' +
+  field('Amount left (RM)', inp('amt', Math.abs(left), 'inputmode="decimal"')) + '<label class="cb"><input type="checkbox" name="neg"'+(left < 0 ? ' checked' : '')+'> This is a shortfall (we overspent)</label>',
+  onSubmit: f => { let a = Math.abs(num(f.amt.value)); if (f.neg.checked) a = -a; const undo = setCarry(view, pk, {t: 'fix', amt: a}); toast(rm2(a) + ' carried into ' + mLabel(addMonths(pk, 1)).split(' ')[0] + '.', {icon: 'ok', undo}); } }); }
+const leftNow = (k, view) => Math.round((incOf(k, view) + carryIn(k, view) - sum(moneyParts(k, view), p => p[1])) * 100) / 100;
+function balanceForm(view){ const k = ui.month || ym(today()), mo = mLabel(k).split(' ')[0], who = view === 'me' ? 'your own money' : 'the household pot', o = opening(view);
+ openSheet({title: 'Adjust balance', submit: 'Save', body:
+  '<p class="note" style="margin-top:0">If the app does not match what is really in '+who+', type the real figure here. The app works out the rest from your entries. Only '+(view === 'me' ? 'you' : 'this household')+' see'+(view === 'me' ? '' : 's')+' it.</p>' +
+  field('What do you want to set?', '<select name="mode"><option value="now">What is left right now in '+esc(mo)+'</option><option value="start">What was there at the start of a month</option><option value="zero">Reset: start from zero in '+esc(mo)+'</option></select>') +
+  '<div id="balAmt">'+field('Amount (RM)', inp('amt', '', 'inputmode="decimal" placeholder="e.g. 1250"'))+'<label class="cb"><input type="checkbox" name="neg"> This is a shortfall (we are short, not left over)</label></div>' +
+  (view === 'home' ? '<label class="cb" id="balChip" hidden><input type="checkbox" name="mvchip" checked> Chip-ins ticked for '+esc(mLabel(addMonths(k,-1)).split(' ')[0])+' count for '+esc(mo)+' instead (pay came late in '+esc(mLabel(addMonths(k,-1)).split(' ')[0])+')</label>' : '') +
+  '<div id="balMonth" hidden>'+field('Month', '<input type="month" name="k" value="'+esc(k)+'">')+'</div>' +
+  '<p class="note">Right now the app says '+rm2(leftNow(k, view))+' is left in '+esc(mo)+'. Counting starts from '+esc(mLabel(o.k))+(o.amt ? ' with '+rm2(o.amt) : '')+'.</p>',
+  onSubmit: f => { const mode = f.mode.value; let amt = Math.abs(num(f.amt.value)); if (f.neg.checked) amt = -amt; let op;
+   if (mode === 'zero') { op = {k, amt: 0}; const pk = addMonths(k, -1);
+    if (f.mvchip && f.mvchip.checked) S.members.forEach(m => { const cp = {...(m.chipPaid||{})}; if (cp[pk] && !cp[k]) { cp[k] = cp[pk]; delete cp[pk]; api.upd('members', m.id, {chipPaid: cp}); } }); }
+   else if (mode === 'start') op = {k: f.k.value || k, amt};
+   else { const base = Math.round((incOf(k, view) - sum(moneyParts(k, view), p => p[1])) * 100) / 100; op = {k, amt: Math.round((amt - base) * 100) / 100}; }
+   op.at = today(); op.by = meId() || ''; op.mode = mode;
+   const prev = opening(view);
+   if (view === 'me') saveMyMoney({opening: op}); else api.set('settings', 'home', {...strip(settings()), opening: op});
+   const undo = () => view === 'me' ? saveMyMoney({opening: prev}) : api.set('settings', 'home', {...strip(settings()), opening: prev});
+   toast(mode === 'zero' ? 'Balance reset. Counting starts fresh from ' + mLabel(k) + '.' : 'Balance adjusted. ' + mo + ' now shows ' + rm2(leftNow(k, view)) + ' left.', {icon: 'ok', undo}); } });
+ const f = $('#sheetForm'), sync = () => { $('#balMonth').hidden = f.mode.value !== 'start'; $('#balAmt').hidden = f.mode.value === 'zero'; if ($('#balChip')) $('#balChip').hidden = f.mode.value !== 'zero' || !S.members.some(m => m.chipPaid && m.chipPaid[addMonths(k,-1)] && !m.chipPaid[k]); if (f.mode.value === 'start') { f.amt.value = Math.abs(o.amt); f.neg.checked = o.amt < 0; } else if (f.mode.value === 'now') { const v = leftNow(k, view); f.amt.value = Math.abs(v); f.neg.checked = v < 0; } };
+ f.mode.onchange = sync; sync(); }
+function moneyHeader(k){ const view = ui.view === 'me' && me() ? 'me' : 'home';
+ const sw = me() ? '<div class="vsw" role="tablist">'+[['home','Household'],['me','Me']].map(([v,l]) => '<button type="button" role="tab" aria-selected="'+(view===v)+'" class="'+(view===v?'on':'')+'" data-view="'+v+'">'+l+'</button>').join('')+'</div>' : '';
+ let inc, parts, lab, missing;
+ const carry = carryIn(k, view === 'me' ? 'me' : 'home');
+ if (view === 'home') { inc = potIn(k) + carry;
+  parts = moneyParts(k, 'home');
+  lab = 'Household pot, ' + mLabel(k); missing = 'Set each person\'s chip-in under Household to see what is left in the pot.'; }
+ else { inc = (Number(myMoney.income) || 0) + nafIn(k) + carry;
+  parts = moneyParts(k, 'me');
+  lab = 'Left for me, ' + mLabel(k); missing = 'Add your income under Household. Only you will see it.'; }
+ const out = sum(parts, p => p[1]), left = inc - out;
+ if (!inc) return '<div class="hero">'+sw+'<div class="lab">'+esc(lab)+'</div><div class="big">'+rm(out)+'</div><div class="lab">going out this month. <button class="link" data-act="settings" style="color:var(--onHead);text-decoration:underline">'+esc(missing)+'</button></div></div>';
+ const w = v => Math.max(0, Math.min(100, v/inc*100)).toFixed(1)+'%';
+ return '<div class="hero">'+sw+'<div class="lab">'+esc(lab)+'</div><div class="big">'+(left < 0 ? '−' : '')+rm(Math.abs(left))+'</div>' +
+ '<div class="mbar" role="img" aria-label="Where the money goes">'+parts.map(p => '<i style="width:'+w(p[1])+';background:'+p[2]+'"></i>').join('')+'<i style="flex:1;background:rgba(255,255,255,.35)"></i></div>' +
+ '<div class="legend">'+parts.map(p => '<span><b style="background:'+p[2]+'"></b>'+esc(p[0])+' '+rm(p[1])+'</span>').join('')+'<span><b style="background:rgba(255,255,255,.35)"></b>'+(view === 'home' ? 'Chipped in ' : 'Income ')+rm(inc - carry)+(carry ? (carry > 0 ? ' + carried ' : ' − short from last month ')+rm(Math.abs(carry)) : '')+(view === 'me' ? (nafIn(k) ? ' incl. nafkah '+rm(nafIn(k)) : '')+(nafInPending(k) ? ', nafkah '+rm(nafInPending(k))+' not received yet' : '')+' (private)' : '')+'</span></div></div>'; }
+
+function vHome(){ const k = ym(today()); const t = today();
+ const due = sortChores(S.chores.filter(c => choreOpen(c) && (c.due||t) <= t));
+ const soon = sortChores(S.chores.filter(c => choreOpen(c) && c.due > t && diff(c.due) <= 2));
+ const nk = addMonths(k,1); const upcoming = [...activeBills(k).map(b => [b,k]), ...activeBills(nk).map(b => [b,nk])].filter(([b,kk]) => !(b.paid && b.paid[kk]) && diff(billDue(b,kk)) <= (b.remind ?? 3) && (kk === k || diff(billDue(b,kk)) >= 0)).sort((a,b) => billDue(a[0],a[1]).localeCompare(billDue(b[0],b[1])));
+ const need = S.groceries.filter(g => g.st !== 'ok');
+ let h = '';
+ if (!S.members.length) h += '<div class="card"><h3>Set up your household</h3><p class="note" style="margin:0 0 12px">Add who lives here so chores and receipts can be assigned. Or fill the app with example data to look around first.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-act="settings">Add family members</button><button class="btn ghost" data-act="examples">Show example data</button></div></div>';
+ h += clockCard() + notesCard();
+ h += inboxCard() + checkCard();
+ { const wa = S.wishes.filter(w => w.status === 'asked'); if (wa.length) h += '<div class="card"><h3>Wishes from the kids <a href="#wishes">All</a></h3>'+wa.slice(0, 3).map(wishRow).join('')+'</div>'; }
+ { const id = meId(), mine = due.filter(c => id && c.who === id), any = due.filter(c => !c.who), rest = due.filter(c => c.who && c.who !== id), mySoon = soon.filter(c => id && c.who === id), doneToday = S.chores.some(c => (c.done||[]).some(e => e.d === t && (!id || e.by === id)));
+  h += '<div class="card"><h3>'+(id ? 'Your chores today' : 'Chores today')+' <span style="display:flex;gap:12px"><button class="link" data-act="tolong">Minta tolong</button><a href="#chores">All chores</a></span></h3>' + (mine.length ? mine.map(choreRow).join('') : !S.chores.length ? '<div class="m" style="color:var(--muted)">No chores yet. <button class="link" data-act="chore">Add a chore</button></div>' : '<div class="m" style="color:var(--pandan);font-weight:700">'+(doneToday ? 'All yours are done. Terima kasih!' : 'Nothing for you today.')+'</div>') +
+   (any.length ? '<div class="subhead">Anyone can do</div>' + any.map(choreRow).join('') : '') + (mySoon.length ? '<details style="margin-top:6px"><summary>Yours in the next 2 days ('+mySoon.length+')</summary>'+mySoon.map(choreRow).join('')+'</details>' : '') + '</div>';
+  if (rest.length) { const by = [...new Set(rest.map(c => c.who))]; h += '<details class="card"><summary>Everyone else today <span class="m">'+rest.length+' · '+by.map(w => esc(mName(w))).join(', ')+'</span></summary>' + by.map(w => '<div class="subhead">'+esc(mName(w))+'</div>' + rest.filter(c => c.who === w).map(choreRow).join('')).join('') + '</details>'; } }
+ h += '<div class="card"><h3>Shopping list <a href="#groceries">Open</a></h3>' + (need.length ? '<div style="font-size:15px">'+need.slice(0,8).map(g => '<span class="tag '+(g.st==='low'?'soon':'')+'" style="display:inline-block;margin:0 6px 6px 0;font-size:13px">'+esc(g.name)+'</span>').join('')+(need.length > 8 ? '<span class="m"> and '+(need.length-8)+' more</span>' : '')+'</div>' : '<div class="m" style="color:var(--muted)">Nothing to buy.</div>') + '</div>';
+ const tm = S.meals.find(m => m.id === t) || {}; const ev = agenda(t, 7);
+ h += '<div class="card"><h3>Coming up <a href="#plan" data-plan="calendar">Calendar</a></h3>' + (ev.length ? ev.slice(0,5).map(x => agendaRow(x)).join('') : '<div class="m" style="color:var(--muted)">Nothing on the calendar this week. <button class="link" data-act="event">Add an event</button></div>') + '</div>';
+ h += '<div class="card"><h3>Today\'s meals <a href="#plan" data-plan="meals">Menu</a></h3>' + MEALS.map(([k2,l]) => '<button class="slot" data-meal="'+t+'|'+k2+'"><span class="k">'+l+'</span><span class="v'+(tm[k2]?'':' none')+'">'+esc(tm[k2] || 'Not planned')+'</span></button>').join('') + '</div>';
+ { const hu = S.upkeep.filter(x => (x.kind === 'repair' && !x.doneAt && x.urg === 'urgent') || (x.kind === 'service' && diff(svcDue(x)) <= 7)); if (hu.length) h += '<div class="card"><h3>House <a href="#house">All</a></h3>'+hu.slice(0, 4).map(houseRow).join('')+'</div>'; }
+ h += (() => { const k0 = ym(today()); return closeAsk(k0, 'home') + (me() ? closeAsk(k0, 'me') : ''); })();
+ const cdue = chipsDue(), ndue = nafDueRows(), zdue = zakatDueRows(); h += '<div class="card"><h3>Bill reminders <a href="#money" data-money="bills">All</a></h3>' + zdue.map(zakatRow).join('') + ndue.map(([m,kk]) => nafRow(m, kk)).join('') + cdue.map(([m,kk]) => chipRow(m, kk)).join('') + (upcoming.length || cdue.length || ndue.length || zdue.length ? upcoming.map(([b,kk]) => billRow(b,kk)).join('') : '<div class="m" style="color:var(--muted)">Nothing to pay right now. Each bill shows up here a few days before it is due.</div>') + '</div>';
+ { const kk = ym(today()), hl = leftNow(kk, 'home'), ml = me() ? leftNow(kk, 'me') : null; if (potIn(kk) || ml) h += '<div class="card"><h3>Money this month <a href="#money">Money</a></h3><div class="stats" style="margin:0">'+(potIn(kk) ? '<div class="stat"><div class="l">Household pot left</div><div class="v" style="color:'+(hl<0?'var(--chili)':'var(--pandan)')+'">'+(hl<0?'−':'')+rm(Math.abs(hl))+'</div></div>' : '')+(ml != null && (Number(myMoney.income)||0) ? '<div class="stat"><div class="l">Left for me</div><div class="v" style="color:'+(ml<0?'var(--chili)':'var(--pandan)')+'">'+(ml<0?'−':'')+rm(Math.abs(ml))+'</div></div>' : '')+'</div></div>'; }
+ h += '<div class="card"><h3>Savings <a href="#money" data-money="savings">All</a></h3>' + (S.goals.filter(mineOrHome).length ? S.goals.filter(mineOrHome).map(g => { const p = g.target ? Math.min(100, (g.saved||0)/g.target*100) : 0; return '<div style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+esc(g.name)+'</b><span class="amt">'+rm(g.saved)+' <span class="m">of '+rm(g.target)+'</span></span></div><div class="bar"><i style="width:'+p.toFixed(1)+'%"></i></div></div>'; }).join('') : '<div class="m" style="color:var(--muted)">No goals yet. <button class="link" data-act="goal">Start one</button></div>') + '</div>';
+ return h; }
+
+/* ---------- chip-ins: a regular amount each month, plus extras for a given month ---------- */
+const extrasOf = k => S.extras.filter(e => e.k === k);
+const potIn = k => (sum(S.members, m => m.chip) + sum(extrasOf(k), e => e.amt)) || Number(settings().income) || 0;
+const myChip = k => me() ? (Number(me().chip) || 0) + sum(extrasOf(k).filter(e => e.who === meId()), e => e.amt) : 0;
+// Chip-in transfer day: on payday each person ticks "Transferred". Payday on the 25th counts toward the next month.
+const chipMonth = (m, k) => m.chipDay >= 20 ? addMonths(k, -1) : k; // month in which the transfer for budget month k happens
+const chipDue = (m, k) => billDue({day: m.chipDay}, chipMonth(m, k));
+const chipDone = (m, k) => !!(m.chipPaid && m.chipPaid[k]);
+function chipRow(m, k){ const dd = diff(chipDue(m, k)); const done = chipDone(m, k);
+ return '<div class="row">'+av(m.id)+'<div class="main"><div class="t">'+esc(m.name)+'\'s chip-in for '+esc(mLabel(k).split(' ')[0])+'</div><div class="m">'+(done ? 'Transferred' : 'Transfer on '+esc(dShort(chipDue(m, k)))+(dd < 0 && dd >= -10 ? ' · late' : dd === 0 ? ' · today' : ''))+'</div></div><div class="amt">'+rm(m.chip)+'</div><button class="chk'+(done?' on':'')+'" data-chipdone="'+esc(m.id)+'" data-k="'+k+'" aria-label="'+(done?'Mark not transferred':'Mark transferred')+'">'+CHECK+'</button></div>'; }
+function chipsDue(){ const t = today(), k = ym(t), nk = addMonths(k, 1); const out = [];
+ S.members.filter(m => m.chip && m.chipDay).forEach(m => [k, nk].forEach(kk => { if (chipDone(m, kk) || kk < opening('home').k) return; const dd = diff(chipDue(m, kk)); if (dd <= 3 && dd >= -10) out.push([m, kk]); }));
+ return out; }
+
+// Nafkah: the husband sets an amount and a day for his wife; once he ticks it paid, it counts as her income that month.
+const nafMonth = (m, k) => (m.nafkahDay||1) >= 20 ? addMonths(k, -1) : k;
+const nafDue = (m, k) => billDue({day: m.nafkahDay || 1}, nafMonth(m, k));
+const nafPaid = (m, k) => !!(m.nafkahPaid && m.nafkahPaid[k]);
+const nafPayers = () => S.members.filter(m => m.nafkah > 0 && m.nafkahTo && member(m.nafkahTo));
+const nafOut = k => { const m = me(); return m && m.nafkah > 0 && m.nafkahTo && member(m.nafkahTo) ? m.nafkah : 0; };
+const nafIn = k => sum(nafPayers().filter(m => m.nafkahTo === meId() && nafPaid(m, k)), m => m.nafkah);
+const nafInPending = k => sum(nafPayers().filter(m => m.nafkahTo === meId() && !nafPaid(m, k)), m => m.nafkah);
+function nafRow(m, k){ const done = nafPaid(m, k), dd = diff(nafDue(m, k)), mine = m.id === meId();
+ return '<div class="row">'+av(m.id)+'<div class="main"><div class="t">Nafkah for '+esc(mName(m.nafkahTo))+', '+esc(mLabel(k).split(' ')[0])+'</div><div class="m">'+(done ? 'Paid by '+esc(m.name) : (mine ? 'Pay on ' : 'From '+esc(m.name)+', due ')+esc(dShort(nafDue(m, k)))+(dd < 0 && dd >= -10 ? ' · late' : dd === 0 ? ' · today' : ''))+'</div></div><div class="amt">'+rm(m.nafkah)+'</div>'+(mine ? '<button class="chk'+(done?' on':'')+'" data-nafpaid="'+esc(m.id)+'" data-k="'+k+'" aria-label="'+(done?'Mark not paid':'Mark paid')+'">'+CHECK+'</button>' : (done ? '<span class="tag">Received</span>' : ''))+'</div>'; }
+function nafDueRows(){ const t = today(), k = ym(t), nk = addMonths(k, 1), out = [];
+ nafPayers().filter(m => m.id === meId()).forEach(m => [k, nk].forEach(kk => { if (nafPaid(m, kk)) return; const dd = diff(nafDue(m, kk)); if (dd <= 3 && dd >= -10) out.push([m, kk]); }));
+ return out; }
+// Tell the wife once when it arrives.
+function announceNafkah(){ if (!meId()) return; nafPayers().filter(m => m.nafkahTo === meId()).forEach(m => Object.entries(m.nafkahPaid || {}).forEach(([k, d]) => { const key = 'rk:naf:' + m.id + ':' + k; let seen = true; try { seen = !!localStorage.getItem(key); localStorage.setItem(key, '1'); } catch(e) {} if (!seen && diff(d) >= -3) toast(m.name + ' has paid your nafkah for ' + mLabel(k) + ': ' + rm(m.nafkah), {icon:'heart', ms: 9000}); })); }
+
+/* ---------- zakat pendapatan: 2.5% of income, private to each person ---------- */
+// Nisab is set by each state's zakat centre from 85 g of gold (2026: WP RM33,996 a year; Selangor RM42,047 for Jan to Jun).
+const NISAB = [['Pahang', 0], ['Selangor', 42047], ['Wilayah Persekutuan', 33996], ['Other state', 0]];
+const zk = () => myMoney.zakat || {};
+function zakatCalc(){ const z = zk(); if (!z.on) return {amt: 0}; if (z.method === 'fixed') return {amt: num(z.fixed), how: 'Fixed amount'};
+ const base = num(z.base) || (Number(myMoney.income) || 0), net = Math.max(0, base - (z.method === 'net' ? num(z.deduct) : 0)); const nis = num(z.nisab);
+ if (nis && net * 12 < nis) return {amt: 0, below: true, base, net, nis};
+ return {amt: Math.round(net * 0.025 * 100) / 100, base, net, nis, how: (z.method === 'net' ? 'After deductions' : 'Gross') + ': 2.5% of ' + rm(net)}; }
+const zakatOut = k => { const p = (myMoney.zakatPaid || {})[k]; return p ? num(p.amt) : zakatCalc().amt; };
+const zakatPaidK = k => !!(myMoney.zakatPaid || {})[k] || (zk().salary && zk().on);
+function zakatFields(){ const z = zk(), on = !!z.on;
+ return '<label>Zakat pendapatan</label><label class="cb"><input type="checkbox" name="zon"'+(on?' checked':'')+'> I pay zakat pendapatan each month</label><div id="zbox"'+(on?'':' hidden')+'>' +
+  '<div class="two"><div>'+field('How to count', '<select name="zm">'+[['gross','Gross: 2.5% of all income'],['net','After deductions (had kifayah)'],['fixed','Fixed amount (e.g. salary deduction)']].map(([v,l]) => opt(v, l, z.method || 'gross')).join('')+'</select>')+'</div><div>'+field('Income for zakat (RM a month)', inp('zbase', z.base, 'inputmode="decimal" placeholder="Gross salary + allowances"'))+'</div></div>' +
+  '<div class="two"><div>'+field('Deductions (RM a month)', inp('zded', z.deduct, 'inputmode="decimal" placeholder="Self, spouse, kids, EPF"'))+'</div><div>'+field('Fixed amount (RM a month)', inp('zfix', z.fixed, 'inputmode="decimal" placeholder="Only for fixed"'))+'</div></div>' +
+  '<div class="two"><div>'+field('Pay to (state where you work)', '<select name="zst">'+NISAB.map(([s]) => opt(s, s, z.state || 'Pahang')).join('')+'</select>')+'</div><div>'+field('Nisab (RM a year)', inp('znis', z.nisab, 'inputmode="decimal" placeholder="From your zakat centre"'))+'</div></div>' +
+  '<div class="two"><div>'+field('Pay on day', inp('zday', z.day, 'inputmode="numeric" placeholder="e.g. 26"'))+'</div><div style="display:flex;align-items:end"><label class="cb"><input type="checkbox" name="zsal"'+(z.salary?' checked':'')+'> Deducted from my salary (no reminder)</label></div></div>' +
+  '<p class="note">Rate is 2.5%. Zakat is due when your yearly income (after deductions, if you use that method) reaches the nisab of the state where you work. Deduction amounts for self, spouse and each child differ by state, so use your zakat centre\'s calculator (Pusat Kutipan Zakat Pahang for Pahang, LZS for Selangor, PPZ-MAIWP for KL). Leave nisab empty to skip the check. Nisab moves with the gold price, so check it each year. Only you see your amount; your spouse only sees whether it is paid.</p></div>'; }
+function saveZakat(f){ if (!f.zon) return; const on = f.zon.checked; const z = {on, method: f.zm.value, base: num(f.zbase.value) || '', deduct: num(f.zded.value) || '', fixed: num(f.zfix.value) || '', state: f.zst.value, nisab: num(f.znis.value) || 0, day: Math.min(31, Math.max(0, Math.round(num(f.zday.value)))) || 0, salary: f.zsal.checked};
+ if (JSON.stringify(z) !== JSON.stringify(zk())) { saveMyMoney({zakat: z}); api.upd('members', me().id, {zakatOn: on, zakatDay: z.day, zakatSalary: z.salary}); } }
+function zakatRow(k){ const c = zakatCalc(), z = zk(), done = zakatPaidK(k), due = billDue({day: z.day || daysIn(k)}, k), dd = diff(due);
+ return '<div class="row"><div class="main"><div class="t">Zakat pendapatan, '+esc(mLabel(k).split(' ')[0])+'</div><div class="m">'+(z.salary ? 'Deducted from salary' : done ? 'Paid' : 'Pay by '+esc(dShort(due))+(dd < 0 && dd >= -10 ? ' · late' : dd === 0 ? ' · today' : ''))+' · private</div></div><div class="amt">'+rm2(zakatOut(k))+'</div>'+(z.salary ? '' : '<button class="chk'+(done?' on':'')+'" data-zpaid="'+k+'" aria-label="'+(done?'Mark not paid':'Mark paid')+'">'+CHECK+'</button>')+'</div>'; }
+function zakatDueRows(){ const z = zk(); if (!z.on || z.salary || !zakatCalc().amt) return []; const k = ym(today()); return zakatPaidK(k) || diff(billDue({day: z.day || daysIn(k)}, k)) > 3 ? [] : [k]; }
+function zakatYear(y){ return sum(Object.entries(myMoney.zakatPaid || {}).filter(([k]) => k.startsWith(String(y))), ([,p]) => num(p.amt)); }
+// Household: who has paid this month (status only, never amounts).
+function zakatHouseCard(k){ const ms = S.members.filter(m => m.zakatOn); if (!ms.length) return '';
+ return '<div class="card"><h3>Zakat pendapatan, '+esc(mLabel(k))+'</h3>'+ms.map(m => { const paid = m.zakatSalary || !!(m.zakatPaid||{})[k]; return '<div class="row">'+av(m.id)+'<div class="main"><div class="t">'+esc(m.name)+'</div><div class="m">'+(m.zakatSalary ? 'Deducted from salary' : paid ? 'Paid' : m.zakatDay ? 'Due by '+esc(dShort(billDue({day: m.zakatDay}, k))) : 'Not paid yet')+'</div></div>'+(paid ? '<span class="tag">Paid</span>' : '')+'</div>'; }).join('')+'<p class="note">Amounts stay private to each person.</p></div>'; }
+
+/* ---------- pockets: money given to a family member (snacks, living, gift, loan), their spending and repayments ---------- */
+const PK = {snack: 'Pocket money', living: 'Living money', gift: 'Gift', loan: 'Loan', repay: 'Loan repaid', spent: 'Spent'};
+const pkBal = id => sum(S.pocket.filter(x => x.to === id && x.kind !== 'spent' && x.kind !== 'repay'), x => x.amt) - sum(S.pocket.filter(x => x.to === id && x.kind === 'spent'), x => x.amt) - sum(S.pocket.filter(x => x.from === id && x.kind === 'repay' && !x.outside), x => x.amt);
+const loanLeft = l => Math.max(0, l.amt - sum(S.pocket.filter(x => x.kind === 'repay' && x.loan === l.id), x => x.amt));
+const loansOf = id => S.pocket.filter(x => x.kind === 'loan' && x.to === id && loanLeft(x) > 0);
+const srcName = f => f === 'home' ? 'Household pot' : mName(f);
+const givenFrom = (src, k) => sum(S.pocket.filter(x => x.from === src && !['spent','repay'].includes(x.kind) && ym(x.date) === k), x => x.amt);
+const repaidTo = (src, k) => sum(S.pocket.filter(x => x.to === src && x.kind === 'repay' && ym(x.date) === k), x => x.amt);
+function pkRow(x){ const sign = x.kind === 'spent' || x.kind === 'repay' ? '−' : '+'; const who = x.kind === 'repay' ? x.from : x.to;
+ return '<div class="row">'+av(who)+'<div class="main" data-edit-pk="'+esc(x.id)+'"><div class="t">'+esc(x.note || PK[x.kind])+'</div><div class="m">'+esc(dShort(x.date))+' · '+esc(PK[x.kind])+(x.kind === 'spent' ? '' : x.kind === 'repay' ? ' to '+esc(srcName(x.to)) : ' from '+esc(srcName(x.from)))+'</div></div><div class="amt">'+sign+rm2(x.amt)+'</div></div>'; }
+function vPockets(){ const ms = S.members; if (!ms.length) return '<div class="card">'+empty('Add your family first', 'Pockets keep track of money you give each person.', 'Add family members', 'settings')+'</div>';
+ let h = '<div class="pockets">' + ms.map(m => { const b = pkBal(m.id), ln = loansOf(m.id), owe = sum(ln, loanLeft);
+  return '<div class="card pocket"><div style="display:flex;align-items:center;gap:10px">'+av(m.id)+'<b style="font-size:17px">'+esc(m.name)+'</b></div><div class="pv">'+(b < 0 ? '−' : '')+rm2(Math.abs(b))+'</div><div class="m">in pocket'+(owe ? ' · owes '+rm2(owe) : '')+'</div><div class="pa"><button class="btn" data-give="'+esc(m.id)+'">Give</button><button class="btn ghost" data-spent="'+esc(m.id)+'">Spent</button></div></div>'; }).join('') + '</div>';
+ const loans = S.pocket.filter(x => x.kind === 'loan' && loanLeft(x) > 0);
+ if (loans.length) h += '<div class="card"><h3>Loans</h3>'+loans.map(l => '<div class="row">'+av(l.to)+'<div class="main"><div class="t">'+esc(mName(l.to))+' owes '+esc(srcName(l.from))+'</div><div class="m">'+esc(l.note || 'Loan')+' · '+rm2(l.amt)+' on '+esc(dShort(l.date))+'</div></div><div class="amt">'+rm2(loanLeft(l))+'</div><button class="btn ghost" data-repay="'+esc(l.id)+'" style="min-height:36px;padding:6px 12px">Repay</button></div>').join('')+'</div>';
+ const recent = S.pocket.slice().sort((a,b) => (b.date+b.at).localeCompare(a.date+a.at));
+ h += '<div class="card"><h3>History</h3>' + (recent.length ? recent.slice(0, 30).map(pkRow).join('') : '<div class="m" style="color:var(--muted)">Nothing yet. Tap Give to send money to someone: duit belanja for school, living money, a gift, or a loan.</div>') + '</div>';
+ return h + '<p class="note">Money given from the household pot comes off the pot that month. Money given from you comes off your own money in Me. Loan repayments come back the same way.</p>'; }
+function giveForm(to, x){ x = x || {kind: 'snack', from: meId() || 'home', to: to || '', date: today()};
+ const srcs = [['home', 'Household pot'], ...S.members.filter(m => ADULT(m)).map(m => [m.id, m.id === meId() ? 'Me ('+m.name+')' : m.name])];
+ openSheet({item: x, col: 'pocket', title: x.id ? 'Edit' : 'Give money', submit: 'Save', body:
+  field('To', '<select name="to">'+S.members.map(m => opt(m.id, m.name, x.to)).join('')+'</select>') +
+  '<div class="two"><div>'+field('From', '<select name="from">'+srcs.map(([v,l]) => opt(v, l, x.from)).join('')+'</select>')+'</div><div>'+field('Type', '<select name="kind">'+['snack','living','gift','loan'].map(k => opt(k, PK[k], x.kind)).join('')+'</select>')+'</div></div>' +
+  '<div class="two"><div>'+field('Amount (RM)', inp('amt', x.amt, 'inputmode="decimal" required'))+'</div><div>'+field('Date', '<input type="date" name="date" value="'+esc(x.date)+'">')+'</div></div>' +
+  field('Note (optional)', inp('note', x.note, 'placeholder="e.g. Duit belanja sekolah, minggu ini"')),
+  onDelete: x.id ? () => { const prev = strip(x); api.del('pocket', x.id); toast('Removed', () => api.set('pocket', x.id, prev)); } : null,
+  onSubmit: f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {to: f.to.value, from: f.from.value, kind: f.kind.value, amt, date: f.date.value || today(), note: f.note.value.trim()};
+   if (x.id) api.upd('pocket', x.id, d); else { api.add('pocket', {...d, by: meId() || '', at: new Date().toISOString(), ex: false}); toast(rm2(amt) + ' ' + (d.kind === 'loan' ? 'lent to ' : 'given to ') + mName(d.to), {icon:'heart'}); } } }); }
+function spentForm(who, x){ x = x || {kind: 'spent', to: who, date: today()};
+ openSheet({title: 'Spent from ' + mName(x.to) + '\'s pocket', submit: 'Save', body:
+  '<div class="two"><div>'+field('Amount (RM)', inp('amt', x.amt, 'inputmode="decimal" required'))+'</div><div>'+field('Date', '<input type="date" name="date" value="'+esc(x.date)+'">')+'</div></div>' + field('On what (optional)', inp('note', x.note, 'placeholder="e.g. Kantin, buku"')),
+  onDelete: x.id ? () => { const prev = strip(x); api.del('pocket', x.id); toast('Removed', () => api.set('pocket', x.id, prev)); } : null,
+  onSubmit: f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {to: x.to, from: x.to, kind: 'spent', amt, date: f.date.value || today(), note: f.note.value.trim()};
+   if (x.id) api.upd('pocket', x.id, d); else api.add('pocket', {...d, by: meId() || '', at: new Date().toISOString(), ex: false}); } }); }
+function repayForm(l, x){ x = x || {amt: loanLeft(l), date: today()};
+ openSheet({title: mName(l.to) + ' repays ' + srcName(l.from), submit: 'Save', body:
+  '<p class="note" style="margin-top:0">Loan of '+rm2(l.amt)+(l.note ? ' for '+esc(l.note) : '')+'. Still owed: '+rm2(loanLeft(l))+'.</p><div class="two"><div>'+field('Amount (RM)', inp('amt', x.amt, 'inputmode="decimal" required'))+'</div><div>'+field('Date', '<input type="date" name="date" value="'+esc(x.date)+'">')+'</div></div>' +
+  '<label class="cb"><input type="checkbox" name="frompk"> Pay from '+esc(mName(l.to))+'\'s pocket</label>',
+  onDelete: x.id ? () => { const prev = strip(x); api.del('pocket', x.id); toast('Removed', () => api.set('pocket', x.id, prev)); } : null,
+  onSubmit: f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {from: l.to, to: l.from, kind: 'repay', loan: l.id, amt, date: f.date.value || today(), note: 'Repaid' + (l.note ? ': ' + l.note : ''), outside: !f.frompk.checked};
+   if (x.id) api.upd('pocket', x.id, d); else { const left = loanLeft(l); api.add('pocket', {...d, by: meId() || '', at: new Date().toISOString(), ex: false}); toast(amt >= left ? 'Loan fully repaid. Alhamdulillah!' : rm2(amt) + ' repaid, ' + rm2(left - amt) + ' to go', {icon: amt >= left ? 'party' : 'ok'}); } } }); }
+
+function addMeForm(){ const n = (user && user.displayName || '').split(' ')[0];
+ openSheet({title: 'Add me to the household', submit: 'Add me', body: field('My name', inp('n', n, 'required')) + field('I am', '<select name="r">'+ROLES.filter(r => r !== 'Child').map(r => opt(r, r, S.members.some(m => m.role === 'Husband') ? 'Wife' : 'Husband')).join('')+'</select>') + '<p class="note">Linked to '+esc(user ? user.email : '')+', so the app knows it is you on any phone.</p>',
+  onSubmit: f => { const name = f.n.value.trim(); if (!name) { f.n.focus(); return false; } api.add('members', {name, role: f.r.value, email: user.email.toLowerCase(), color: COLORS[S.members.length % COLORS.length], ex: false}); toast('Welcome, ' + name + '!', {icon:'heart'}); } }); }
+
+function extraForm(e){ const k = (e && e.k) || ui.month || ym(today()); e = e || {who: meId() || '', k};
+ const adults = S.members.filter(m => m.role !== 'Child');
+ openSheet({item: e, col: 'extras', title: e.id ? 'Extra chip-in' : 'Add extra chip-in', submit:'Save', body:
+  field('Amount (RM)', inp('amt', e.amt, 'inputmode="decimal" placeholder="e.g. 500" required')) +
+  '<div class="two"><div>'+field('From', '<select name="who">'+adults.map(m => opt(m.id, m.name, e.who)).join('')+'</select>')+'</div><div>'+field('For month', '<input type="month" name="k" value="'+esc(e.k)+'">')+'</div></div>' +
+  field('Note (optional)', inp('note', e.note, 'placeholder="e.g. Bonus, side job, duit raya"')) +
+  '<p class="note">This adds to the household pot for that month only. The regular chip-in (under Household) repeats every month.</p>',
+  onDelete: e.id ? () => { const prev = strip(e); api.del('extras', e.id); toast('Extra chip-in removed', () => api.set('extras', e.id, prev)); } : null,
+  onSubmit: f => { const amt = num(f.amt.value); if (!amt) { f.amt.focus(); return false; } const d = {amt, who: f.who.value, k: f.k.value || k, note: f.note.value.trim()};
+   if (e.id) api.upd('extras', e.id, d); else { api.add('extras', {...d, at: new Date().toISOString(), ex: false}); toast('Terima kasih! ' + rm(amt) + ' extra added to ' + mLabel(d.k), {icon:'heart'}); } } }); }
+
+// The app can stay open for days on a phone: when the date changes, jump the calendar and money views back to today.
+let lastDay = today();
+function dayRollover(){ const t = today(); if (t === lastDay) return; lastDay = t; ui.month = ym(t); ui.calMonth = ym(t); ui.day = null; render(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dayRollover(); });
+setInterval(dayRollover, 60000);
+
+/* ---------- clock (Malaysia time) ---------- */
+const TZ = 'Asia/Kuala_Lumpur';
+function clockParts(){ const d = new Date(); const g = o => new Intl.DateTimeFormat('en-MY', {timeZone: TZ, ...o}).format(d);
+ const hm = g({hour:'numeric', minute:'2-digit', hour12:true}).replace(/\s*(am|pm)$/i, ''); const ap = g({hour:'numeric', hour12:true}).match(/am|pm/i)?.[0].toUpperCase() || '';
+ const h24 = +new Intl.DateTimeFormat('en-GB', {timeZone: TZ, hour:'2-digit', hour12:false}).format(d) % 24;
+ const greet = h24 < 5 ? 'Selamat malam' : h24 < 12 ? 'Selamat pagi' : h24 < 14 ? 'Selamat tengah hari' : h24 < 19 ? 'Selamat petang' : 'Selamat malam';
+ return {hm, ap, day: g({weekday:'long'}), hari: g({weekday:'long'}).replace(/^\w+/, w => ({Monday:'Isnin',Tuesday:'Selasa',Wednesday:'Rabu',Thursday:'Khamis',Friday:'Jumaat',Saturday:'Sabtu',Sunday:'Ahad'})[w] || w), date: g({day:'numeric', month:'long', year:'numeric'}), greet}; }
+function clockCard(){ const c = clockParts(); return '<div class="card clock" aria-live="off"><div class="cg" id="clkG">'+c.greet+(me() ? ', '+esc(me().name) : '')+'</div><div class="ct"><span id="clkT">'+c.hm+'</span><small id="clkA">'+c.ap+'</small></div><div class="cd"><b id="clkD">'+c.day+'</b> <span class="m" id="clkH">'+c.hari+'</span></div><div class="cdt" id="clkDt">'+c.date+'</div><div class="ctz">Malaysia time</div></div>'; }
+setInterval(() => { const el = document.getElementById('clkT'); if (!el) return; const c = clockParts(); const set = (id, v) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
+ set('clkT', c.hm); set('clkA', c.ap); set('clkD', c.day); set('clkH', c.hari); set('clkDt', c.date); set('clkG', c.greet + (me() ? ', ' + me().name : '')); }, 1000);
+
+/* ---------- notes for each other ---------- */
+const NOTE_COL = ['#f6dc8c','#f2b8a6','#bcd4b4','#b9cde3'];
+const ago = at => { const s = (Date.now() - new Date(at)) / 1000; if (!(s >= 0) || s < 60) return 'just now'; if (s < 3600) return Math.floor(s/60) + ' min ago'; if (s < 86400) return Math.floor(s/3600) + 'h ago'; const d = Math.floor(s/86400); return d === 1 ? 'yesterday' : d + ' days ago'; };
+const noteForMe = n => { const m = meId(); return !!m && n.from !== m && (!n.to || n.to === m); };
+const noteFresh = n => noteForMe(n) && !(n.seen || []).includes(meId());
+function notesCard(){ const ns = [...S.notes].sort((a,b) => (b.at||'').localeCompare(a.at||''));
+ const one = n => { const hearts = (n.hearts || []); const mine = hearts.includes(meId());
+  return '<div class="note-p'+(noteFresh(n) ? ' fresh' : '')+'" style="--nc:'+NOTE_COL[(n.color||0) % NOTE_COL.length]+'"><div class="nt">'+esc(n.text).replace(/\n/g,'<br>')+'</div><div class="nm">'+esc(mName(n.from))+' → '+(n.to ? esc(mName(n.to)) : 'Everyone')+' · '+ago(n.at)+'</div><div class="na"><button class="nh'+(mine?' on':'')+'" data-nheart="'+esc(n.id)+'" aria-label="Love this note">♥'+(hearts.length ? ' '+hearts.length : '')+'</button><button class="link" data-nreply="'+esc(n.id)+'">Reply</button><button class="link" data-ndone="'+esc(n.id)+'">Done</button></div></div>'; };
+ return '<div class="card"><h3>Notes for each other <button class="link" data-act="note">+ Leave a note</button></h3>' + (ns.length ? '<div class="notes">'+ns.slice(0,6).map(one).join('')+'</div>'+(ns.length > 6 ? '<details><summary>Older notes ('+(ns.length-6)+')</summary><div class="notes">'+ns.slice(6).map(one).join('')+'</div></details>' : '') : '<div class="m" style="color:var(--muted)">No notes yet. Leave one: "Dah beli susu", "Jangan lupa ambil Aiman pukul 1", or just "Love you".</div>') + '</div>'; }
+function noteForm(to){ const others = S.members.filter(m => m.id !== meId());
+ openSheet({title:'Leave a note', submit:'Post note', body:
+  '<label>For</label><div class="chips" style="margin-bottom:0"><label class="chip"><input type="radio" name="to" value=""'+(to ? '' : ' checked')+' hidden>Everyone</label>'+others.map(m => '<label class="chip"><input type="radio" name="to" value="'+esc(m.id)+'"'+(to === m.id ? ' checked' : '')+' hidden>'+esc(m.name)+'</label>').join('')+'</div>' +
+  field('Note', '<textarea name="text" rows="4" maxlength="500" placeholder="e.g. Dah masak nasi, lauk dalam peti" required></textarea>') +
+  '<label>Paper</label><div class="colors">'+NOTE_COL.map((c,i) => '<label><input type="radio" name="nc" value="'+i+'"'+(i === 0 ? ' checked' : '')+'><span style="background:'+c+'"></span></label>').join('')+'</div>',
+  onSubmit: f => { const text = f.text.value.trim(); if (!text) { f.text.focus(); return false; } const toV = [...f.to].find(r => r.checked)?.value || '';
+   api.add('notes', {text, from: meId() || '', to: toV, at: new Date().toISOString(), color: +([...f.nc].find(r => r.checked)?.value || 0), seen: [], hearts: [], ex: false});
+   toast('Note left for ' + (toV ? mName(toV) : 'everyone'), {icon:'heart'}); } });
+ const chips = () => document.querySelectorAll('#sheetForm .chips .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); chips();
+ document.querySelectorAll('#sheetForm input[name=to]').forEach(r => r.onchange = chips); setTimeout(() => $('#sheetForm textarea')?.focus(), 80); }
+const noteSeenNow = new Set();
+function noteSeen(){ if (ui.tab !== 'home' || document.hidden || !meId()) return; S.notes.filter(n => noteFresh(n) && !noteSeenNow.has(n.id)).forEach(n => { noteSeenNow.add(n.id); setTimeout(() => api.upd('notes', n.id, {seen: [...(n.seen||[]), meId()]}), 5000); }); }
+const announcedNotes = new Set();
+function announceNotes(){ const neu = S.notes.filter(n => noteFresh(n) && !announcedNotes.has(n.id)); if (!neu.length) return; neu.forEach(n => announcedNotes.add(n.id));
+ const n = neu[0]; const msg = neu.length === 1 ? mName(n.from) + ': ' + (n.text.length > 70 ? n.text.slice(0,70) + '…' : n.text) : neu.length + ' new notes for you';
+ if (ui.tab !== 'home') toast(msg, {icon:'heart', action: {label:'Read', fn: () => { location.hash = 'home'; }}, ms: 9000});
+ if (document.hidden) sysNotify('New note', msg); }
+
+/* ---------- "assigned to you" notes ---------- */
+const announced = new Set();
+function announce(list){ const neu = list.filter(c => !announced.has(c.id)); if (!neu.length) return; neu.forEach(c => announced.add(c.id));
+ if (ui.tab === 'chores' && !document.hidden) { setTimeout(() => neu.forEach(c => api.upd('chores', c.id, {newFor: ''})), 4000); }
+ const by = mName(neu[0].by); const msg = neu.length === 1 ? by + ' assigned you: ' + neu[0].title : neu.length + ' new chores for you, from ' + by + (neu.some(c => c.by !== neu[0].by) ? ' and others' : '');
+ toast(msg, {icon:'info', action: {label:'View', fn: () => { location.hash = 'chores'; neu.forEach(c => api.upd('chores', c.id, {newFor: ''})); }}, ms: 9000});
+ if (document.hidden) sysNotify('New chore for you', msg); }
+function sysNotify(title, body){ try { if (!('Notification' in window) || Notification.permission !== 'granted') return; navigator.serviceWorker.ready.then(r => r.showNotification(title, {body, icon: 'icons/icon-192.png', badge: 'icons/favicon-32.png', tag: 'rumah-chores'})).catch(() => new Notification(title, {body})); } catch(e) {} }
+// Push to this phone even when the app is closed: register a push token the sender (functions/) can use.
+let pushDone = false;
+async function registerPush(){ if (pushDone || !vapidKey || !fs || !user || !meId() || !('serviceWorker' in navigator) || Notification.permission !== 'granted') return; pushDone = true;
+ try { const M = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js'); if (!(await M.isSupported())) return;
+  const token = await M.getToken(M.getMessaging(fbApp), {vapidKey, serviceWorkerRegistration: await navigator.serviceWorker.ready});
+  if (token) api.set('tokens', token, {member: meId(), email: user.email.toLowerCase(), at: new Date().toISOString(), ua: navigator.userAgent.slice(0, 120)}); }
+ catch(e) { pushDone = false; console.warn('push', e); } }
+async function askNotify(){ if (!('Notification' in window)) return toast('This browser can\'t show notifications. On iPhone, add the app to your Home Screen first.', {icon:'err'}); const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notifications are on for this phone.' : 'Notifications are off. You can allow them in your browser settings.', {icon: p === 'granted' ? 'ok' : 'info'}); closeSheet(); if (p === 'granted') registerPush(); }
+
+function vChores(){ return segBar([['list','To do'],['done','Done'],['rewards','Rewards']], ui.chore, 'data-chore-seg') + (ui.chore === 'done' ? vDone() : ui.chore === 'rewards' ? vRewards() : vChoreList()); }
+// One switcher style everywhere: icon above a short label, always one row.
+const SEGI = {"list": "<rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 9l2 2 4-4M8 16h8\"/>", "done": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "rewards": "<path d=\"M4 11h16v9H4zM3 7h18v4H3zM12 7v13\"/><path d=\"M12 7c-2-4-6-3-5 0M12 7c2-4 6-3 5 0\"/>", "repair": "<path d=\"M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z\"/>", "service": "<path d=\"M20 12a8 8 0 1 1-2.3-5.7\"/><path d=\"M20 4v5h-5\"/>", "plan": "<path d=\"M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6L3.4 9.3l6-.7z\"/>", "budget": "<path d=\"M12 3v9l7 4\"/><circle cx=\"12\" cy=\"12\" r=\"9\"/>", "bills": "<path d=\"M6 3h12v18l-3-2-3 2-3-2-3 2z\"/><path d=\"M9 8h6M9 12h6\"/>", "savings": "<path d=\"M5 11a7 6 0 0 1 13-2h2v4l-2 1v3h-3v-2H9v2H6v-3a6 6 0 0 1-1-3z\"/><circle cx=\"15\" cy=\"10\" r=\".8\" fill=\"currentColor\"/>", "pockets": "<path d=\"M4 7h16v12H4z\"/><path d=\"M4 7l2-3h12l2 3M14 13h3\"/>", "calendar": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/>", "meals": "<path d=\"M4 3v8a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 0-3 3-3 6s1 4 3 4v8\"/>", "lists": "<path d=\"M9 6h11M9 12h11M9 18h11\"/><circle cx=\"4.5\" cy=\"6\" r=\"1\"/><circle cx=\"4.5\" cy=\"12\" r=\"1\"/><circle cx=\"4.5\" cy=\"18\" r=\"1\"/>"};
+const segBar = (items, cur, attr) => '<div class="seg" style="--n:'+items.length+'" role="tablist">'+items.map(([v,l]) => '<button type="button" role="tab" aria-selected="'+(cur===v)+'" class="'+(cur===v?'on':'')+'" '+attr+'="'+v+'">'+(SEGI[v] ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+SEGI[v]+'</svg>' : '')+(l.includes('|') ? '<span class="lg">'+l.split('|')[0]+'</span><span class="sm">'+l.split('|')[1]+'</span>' : '<span>'+l+'</span>')+'</button>').join('')+'</div>';
+/* ---------- kids view and wishes ---------- */
+const WK = {packet: 'Money packet', birthday: 'Birthday wish', gift: 'Gift', other: 'Something else'};
+const WS = {asked: ['Waiting', 'soon'], ok: ['Approved', 'ok'], no: ['Not now', ''], got: ['Got it!', 'ok'], reward: ['Earn it with points', 'soon']};
+const sha = async s => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rumah-pin:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+function pinForm(then){ openSheet({title: settings().kidPin ? 'Change the parent PIN' : 'Set a parent PIN', submit: 'Save PIN', body:
+  '<p class="note" style="margin-top:0">Ayah and Mama use this PIN to leave the kids view. Pick 4 to 6 numbers the kids do not know.</p>' + field('New PIN', inp('pin', '', 'type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="6"')) + field('Type it again', inp('pin2', '', 'type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="6"')),
+  onSubmit: async f => { const p = f.pin.value.trim(); if (!/^\d{4,6}$/.test(p)) { toast('Use 4 to 6 numbers.', {icon: 'info'}); return false; } if (p !== f.pin2.value.trim()) { toast('The two PINs are different.', {icon: 'info'}); return false; }
+   await api.set('settings', 'home', {...strip(settings()), kidPin: await sha(p)}); toast('PIN saved.', {icon: 'ok'}); if (then) setTimeout(then, 200); } }); }
+function enterKid(id){ if (!settings().kidPin) return pinForm(() => enterKid(id)); closeSheet(); kidId = id; try { localStorage.setItem('rk:kid', id); } catch(e) {} ui.chore = 'list'; location.hash = 'home'; render(); toast('This phone is now in ' + mName(id) + '\'s view. Tap Exit and enter the PIN to come back.', {icon: 'ok', ms: 7000}); }
+function exitKidForm(){ openSheet({title: 'Parent PIN', submit: 'Unlock', body: field('Enter the PIN to leave ' + esc(mName(kidId)) + '\'s view', inp('pin', '', 'type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="6"')),
+  onSubmit: async f => { if ((await sha(f.pin.value.trim())) !== settings().kidPin) { f.pin.value = ''; toast('That PIN is not right.', {icon: 'info'}); return false; } kidId = ''; try { localStorage.removeItem('rk:kid'); } catch(e) {} render(); toast('Back to the parent view.', {icon: 'ok'}); } }); }
+function vKidHome(){ const t = today(), id = kidId; const mine = sortChores(S.chores.filter(c => choreOpen(c) && (c.due || t) <= t && (c.who === id || !c.who))); const b = ptsBook(id), ws = weekStatus(id);
+ let h = clockCard() + notesCard() + checkCard();
+ h += '<div class="card"><h3>My chores today <a href="#chores">All</a></h3>' + (mine.length ? mine.map(choreRow).join('') : '<div class="m" style="color:var(--pandan);font-weight:700">All done for today. Well done!</div>') + '</div>';
+ h += '<div class="card"><h3>My points <a href="#chores" data-chore-seg="rewards">Rewards</a></h3><div style="display:flex;align-items:baseline;gap:10px"><span style="font-size:40px;font-weight:800">'+b.bal+'</span><span class="m">points to spend</span></div>'+(b.lastInt || b.lastBonus ? '<div class="m" style="color:var(--pandan)">'+[b.lastBonus ? '+'+b.lastBonus+' clean week' : '', b.lastInt ? '+'+b.lastInt+' interest' : ''].filter(Boolean).join(', ')+' this Monday</div>' : '')+(!ws.late && ws.left ? '<div class="m">'+ws.left+' more chores this week for a +'+WEEK_BONUS+' bonus</div>' : '')+'</div>';
+ const myW = S.wishes.filter(w => w.by === id && w.status !== 'got');
+ h += '<div class="card"><h3>My wishes <a href="#wishes">All</a></h3>' + (myW.length ? myW.slice(0, 4).map(wishRow).join('') : '<div class="m" style="color:var(--muted)">Wish for something? <button class="link" data-act="wish">Make a wish</button></div>') + '</div>';
+ return h; }
+function wishForm(w){ w = w || {kind: 'gift', by: kidMode() ? kidId : ''}; const kids = S.members.filter(m => m.role === 'Child');
+ openSheet({item: w, col: 'wishes', title: w.id ? 'Wish' : 'Make a wish', submit: 'Send wish', body:
+  (kidMode() ? '' : field('Wish from', '<select name="by">'+(kids.length ? kids : S.members).map(m => opt(m.id, m.name, w.by)).join('')+'</select>')) +
+  field('What kind', '<select name="kind">'+Object.entries(WK).map(([k, v]) => opt(k, v, w.kind)).join('')+'</select>') +
+  field('What do you wish for?', inp('title', w.title, 'required autocomplete="off" placeholder="e.g. Lego set, new football, duit raya"')) +
+  '<div class="two"><div>'+field('About how much (RM)', inp('price', w.price, 'inputmode="decimal" placeholder="e.g. 80"'))+'</div><div>'+field('Link (optional)', inp('link', w.link, 'type="url" placeholder="Shopee, Lazada..."'))+'</div></div>' +
+  field('Why, or any details', '<textarea name="note" rows="2" placeholder="Colour, size, why you want it">'+esc(w.note || '')+'</textarea>') + attachField(w.file, 'Photo (optional)') +
+  (w.id && !kidMode() ? field('Reply to '+esc(mName(w.by))+' (optional)', inp('reply', w.reply, 'placeholder="e.g. Maybe for your birthday"')) : w.reply ? '<p class="note">Reply: '+esc(w.reply)+'</p>' : ''),
+  onDelete: w.id ? () => { const prev = strip(w); api.del('wishes', w.id); toast('Wish removed', {undo: () => api.set('wishes', w.id, prev), ms: 6000}); } : null,
+  onSubmit: async f => { const title = f.title.value.trim(); if (!title) { f.title.focus(); return false; } const d = {kind: f.kind.value, title, price: num(f.price.value), link: f.link.value.trim(), note: f.note.value.trim(), by: f.by ? f.by.value : (w.by || meId())}; if (f.reply) d.reply = f.reply.value.trim();
+   try { const nf = await getAtt(f, false); if (nf !== undefined) d.file = nf; } catch(e) { $('#attMsg').textContent = attachErr(e); return false; }
+   if (w.id) api.upd('wishes', w.id, d); else { api.add('wishes', {...d, status: 'asked', at: today()}); toast(kidMode() ? 'Wish sent to Ayah and Mama!' : 'Wish added.', {icon: 'heart'}); } } });
+ const getAtt = wireAttach(w.file); }
+function wishRow(w){ const st = WS[w.status] || WS.asked; const th = w.file && w.file.thumb ? '<div class="thumb sm"><img src="'+esc(w.file.thumb)+'" alt=""></div>' : av(w.by);
+ const acts = kidMode() ? '' : w.status === 'asked' ? '<div class="acts"><button type="button" class="btn" data-wish-ok="'+esc(w.id)+'">Approve</button><button type="button" class="btn ghost" data-wish-reward="'+esc(w.id)+'">Make it a reward</button><button type="button" class="btn ghost" data-wish-no="'+esc(w.id)+'">Not now</button></div>'
+  : w.status === 'ok' ? '<div class="acts">'+(w.kind === 'packet' ? '<button type="button" class="btn ghost" data-wish-pocket="'+esc(w.id)+'">Put in pocket</button>' : '')+'<button type="button" class="btn ghost" data-wish-got="'+esc(w.id)+'">Got it</button></div>' : '';
+ return '<div class="row wish">'+th+'<div class="main"><div data-edit-wish="'+esc(w.id)+'"><div class="t">'+esc(w.title)+'</div><div class="m">'+esc(WK[w.kind] || 'Wish')+(kidMode() ? '' : ' · '+esc(mName(w.by)))+(w.price ? ' · about '+rm(w.price) : '')+(w.status === 'reward' && w.rewardId ? (() => { const r = S.rewards.find(x => x.id === w.rewardId); return r ? ' · '+ptsTxt(r.cost) : ''; })() : '')+'</div>'+(w.reply ? '<div class="m" style="color:var(--muted)">“'+esc(w.reply)+'”</div>' : '')+'</div>'+acts+'</div><span class="tag '+st[1]+'">'+st[0]+'</span></div>'; }
+function vWishes(){ const all = S.wishes.filter(w => !kidMode() || w.by === kidId).sort((a, b) => (b.at||'').localeCompare(a.at||''));
+ const ask = all.filter(w => w.status === 'asked'), open = all.filter(w => ['ok','reward'].includes(w.status)), done = all.filter(w => ['got','no'].includes(w.status));
+ if (!all.length) return '<div class="card">'+empty('No wishes yet', kidMode() ? 'Wish for a gift, a birthday present or a money packet. Ayah or Mama will see it.' : 'When the kids make a wish in their view, it shows up here for you to approve, turn into a reward, or say not now.', 'Make a wish', 'wish')+'</div>';
+ let h = '';
+ if (ask.length) h += '<div class="card"><h3>'+(kidMode() ? 'Sent' : 'Waiting for you')+' <span class="m">'+ask.length+'</span></h3>'+ask.map(wishRow).join('')+'</div>';
+ if (open.length) h += '<div class="card"><h3>'+(kidMode() ? 'Coming up' : 'Approved and rewards')+'</h3>'+open.map(wishRow).join('')+'</div>';
+ if (done.length) h += '<details class="card"><summary>Done ('+done.length+')</summary>'+done.map(wishRow).join('')+'</details>';
+ return h; }
+/* ---------- house: repairs, servicing, future plans ---------- */
+const HK = {repair: 'Repair', service: 'Service', plan: 'Future plan'};
+const URG = {urgent: ['Urgent', 'late'], high: ['Soon', 'soon'], med: ['Can wait a bit', ''], low: ['Whenever', '']};
+const URG_ORDER = {urgent: 0, high: 1, med: 2, low: 3};
+const EVERY = [[1,'Every month'],[3,'Every 3 months'],[6,'Every 6 months'],[12,'Every year'],[24,'Every 2 years']];
+const hkOpen = x => x.kind === 'service' ? true : !x.doneAt;
+// Cost, who pays and a linked savings goal (tabung), shared by House items and calendar events.
+const payerSel = x => field('Paid by', '<select name="paidFrom">'+opt('home', 'Household pot', x.paidFrom || 'home')+S.members.filter(ADULT).map(m => opt(m.id, m.id === meId() ? 'Me ('+m.name+')' : m.name, x.paidFrom)).join('')+'</select>');
+const tabungSel = x => field('Saving for it in (tabung)', '<select name="goalId">'+opt('', 'Not linked', x.goalId || '')+S.goals.filter(mineOrHome).map(g => opt(g.id, g.name + (g.target ? ' ('+rm(g.saved||0)+' of '+rm(g.target)+')' : ''), x.goalId)).join('')+opt('new', '+ Start a new savings goal for this', '')+'</select>');
+function newGoalFor(title, target, pf, by){ const gid = rid(), home = pf === 'home'; api.set('goals', gid, {name: title, target, saved: 0, by: by || '', where: '', scope: home ? 'home' : 'mine', owner: home ? '' : pf, priv: false, paidFrom: pf, log: [], ex: false, edBy: meId() || '', edAt: stampNow()}); toast('Savings goal "' + title + '" started under Money > Savings.', {icon: 'ok'}); return gid; }
+function tabungBar(x, fallback){ const g = x.goalId ? byId('goals', x.goalId) : null; if (!g) return ''; const gt = g.target || fallback || 0, gp = gt ? Math.min(100, (g.saved||0) / gt * 100) : 0;
+ return '<div class="tabung"><div class="m">Tabung <b>'+esc(g.name)+'</b>: '+rm(g.saved||0)+(gt ? ' of '+rm(gt)+' · '+Math.floor(gp)+'%' : '')+(gt && (g.saved||0) >= gt ? ' · ready' : '')+'</div><div class="bar"><i style="width:'+gp.toFixed(1)+'%"></i></div></div>'; }
+const payTxt = x => !x.paidFrom ? '' : x.paidFrom === 'home' ? 'household pot' : 'paid by ' + (x.paidFrom === meId() ? 'me' : mName(x.paidFrom));
+const svcDue = x => x.next || today();
+const addMonthsDate = (d, n) => { const k = addMonths(ym(d), n); return k + '-' + String(Math.min(pd(d).getDate(), daysIn(k))).padStart(2,'0'); };
+function houseForm(x){ x = x || {kind: ui.house || 'repair', urg: 'med', every: 6, next: addMonthsDate(today(), 6)};
+ openSheet({item: x, col: 'upkeep', title: x.id ? 'Edit ' + HK[x.kind].toLowerCase() : 'Add to House', submit: 'Save', body:
+  field('Type', '<select name="kind">'+Object.entries(HK).map(([k,v]) => opt(k, v, x.kind)).join('')+'</select>') +
+  field('What', inp('title', x.title, 'required autocomplete="off" placeholder="e.g. Aircond service, leaking sink, new sofa"')) +
+  '<div class="two"><div>'+field('Where in the house', inp('area', x.area, 'placeholder="e.g. Kitchen, master bedroom"'))+'</div><div>'+field('Cost (RM)', inp('budget', x.budget, 'inputmode="decimal" placeholder="e.g. 250"'))+'</div></div>' +
+  payerSel(x) +
+  '<div data-k="plan repair">'+tabungSel(x)+'</div>' +
+  '<div class="two" data-k="repair plan"><div>'+field('Urgency', '<select name="urg">'+Object.entries(URG).map(([k,v]) => opt(k, v[0], x.urg)).join('')+'</select>')+'</div><div data-k="plan">'+field('Aim for (month)', '<input type="month" name="by" value="'+esc(x.by||'')+'">')+'</div><div data-k="repair">'+field('Who handles it', '<select name="who">'+memberOpts(x.who, 'Not decided / contractor')+'</select>')+'</div></div>' +
+  '<div class="two" data-k="service"><div>'+field('Repeats', '<select name="every">'+EVERY.map(([v,l]) => opt(v, l, x.every)).join('')+'</select>')+'</div><div>'+field('Next due', inp('next', x.next, 'type="date"'))+'</div></div>' +
+  '<div data-k="service">'+field('Done by (shop and phone)', inp('vendor', x.vendor, 'placeholder="e.g. Ah Seng Aircond 012-345 6789"'))+'</div>' +
+  field('Details (optional)', '<textarea name="note" rows="3" placeholder="What is wrong, sizes, quotes you got...">'+esc(x.note||'')+'</textarea>') + attachField(x.file, 'Photo (optional)'),
+  onDelete: x.id ? () => { const prev = strip(x); api.del('upkeep', x.id); toast('Deleted', {undo: () => api.set('upkeep', x.id, prev), ms: 6000}); setTimeout(() => { if (!byId('upkeep', x.id)) delFile(x.file); }, 6500); } : null,
+  onSubmit: async f => { const title = f.title.value.trim(); if (!title) { f.title.focus(); return false; } const kind = f.kind.value;
+   const d = {kind, title, area: f.area.value.trim(), budget: num(f.budget.value), note: f.note.value.trim(), urg: kind === 'service' ? '' : f.urg.value, by: kind === 'plan' ? f.by.value : '', who: kind === 'repair' ? f.who.value : '', every: kind === 'service' ? Number(f.every.value) : 0, next: kind === 'service' ? (f.next.value || today()) : '', vendor: kind === 'service' ? f.vendor.value.trim() : '', paidFrom: f.paidFrom.value, goalId: kind === 'service' ? '' : f.goalId.value};
+   if (d.goalId === 'new') d.goalId = newGoalFor(title, d.budget, d.paidFrom, d.by);
+   try { const nf = await getAtt(f, false); if (nf !== undefined) d.file = nf; } catch(e) { $('#attMsg').textContent = attachErr(e); return false; }
+   ui.house = kind; if (x.id) api.upd('upkeep', x.id, d); else api.add('upkeep', {...d, log: [], addedBy: meId() || '', at: today(), ex: false}); } });
+ const getAtt = wireAttach(x.file); const sf = $('#sheetForm');
+ const sync = () => { const k = sf.kind.value; sf.querySelectorAll('[data-k]').forEach(el => el.hidden = !el.dataset.k.split(' ').includes(k)); };
+ sf.kind.onchange = sync; sync(); }
+function houseRow(x){ const th = x.file && x.file.thumb ? '<div class="thumb sm"><img src="'+esc(x.file.thumb)+'" alt=""></div>' : '';
+ let tag = '', meta = [];
+ if (x.area) meta.push(esc(x.area));
+ if (x.kind === 'service') { const dd = diff(svcDue(x)); tag = dd < 0 ? '<span class="tag late">Overdue</span>' : dd <= 14 ? '<span class="tag soon">'+(dd === 0 ? 'Today' : 'In '+dd+'d')+'</span>' : ''; meta.push('Next '+esc(dShort(svcDue(x)))); meta.push(esc((EVERY.find(e => e[0] === x.every)||[0,''])[1].toLowerCase())); const last = (x.log||[]).slice(-1)[0]; if (last) meta.push('last done '+esc(dShort(last.d))); }
+ else if (x.doneAt) { tag = '<span class="tag ok">Done</span>'; meta.push((x.kind === 'plan' ? 'Done ' : 'Fixed ') + esc(dShort(x.doneAt))); }
+ else { const u = URG[x.urg] || URG.med; tag = '<span class="tag '+u[1]+'">'+u[0]+'</span>'; if (x.by) meta.push('aim '+esc(mLabel(x.by))); if (x.who) meta.push(esc(mName(x.who))); }
+ const cost = x.doneAt && x.cost ? rm(x.cost) + ' spent' : x.budget ? rm(x.budget) : '';
+ if (x.paidFrom) meta.push(esc(payTxt(x)));
+ const tab = x.doneAt ? '' : tabungBar(x, x.budget);
+ return '<div class="row">'+th+'<div class="main" data-edit-house="'+esc(x.id)+'"><div class="t">'+esc(x.title)+'</div><div class="m">'+meta.filter(Boolean).join(' · ')+(x.note ? '<br><span style="color:var(--muted)">'+esc(x.note.split('\n')[0].slice(0, 80))+'</span>' : '')+'</div>'+tab+'</div><div style="text-align:right">'+(cost ? '<div class="amt">'+cost+'</div>' : '')+tag+'</div>'+(x.kind === 'service' || !x.doneAt ? '<button class="chk" data-house-done="'+esc(x.id)+'" aria-label="'+(x.kind === 'service' ? 'Mark serviced' : 'Mark done')+'">'+CHECK+'</button>' : '<button class="chk on" data-house-undo="'+esc(x.id)+'" aria-label="Not done">'+CHECK+'</button>')+'</div>'; }
+function vHouse(){ const all = S.upkeep, t = today();
+ const rep = all.filter(x => x.kind === 'repair'), svc = all.filter(x => x.kind === 'service'), pl = all.filter(x => x.kind === 'plan');
+ const openRep = rep.filter(x => !x.doneAt), dueSvc = svc.filter(x => diff(svcDue(x)) <= 30), openPl = pl.filter(x => !x.doneAt);
+ let h = segBar([['repair','Repairs'],['service','Servicing'],['plan','Plans']], ui.house, 'data-house-seg');
+ h += '<div class="stats"><div class="stat"><div class="l">Repairs to do</div><div class="v">'+openRep.length+'</div></div><div class="stat"><div class="l">Servicing in 30 days</div><div class="v">'+dueSvc.length+'</div></div><div class="stat"><div class="l">Budget needed</div><div class="v">'+rm(sum(openRep, x => x.budget) + sum(dueSvc, x => x.budget) + sum(openPl, x => x.budget))+'</div></div></div>';
+ if (ui.house === 'repair') { const a = openRep.slice().sort((p, q) => (URG_ORDER[p.urg]??2) - (URG_ORDER[q.urg]??2) || (p.at||'').localeCompare(q.at||'')), done = rep.filter(x => x.doneAt).sort((p, q) => q.doneAt.localeCompare(p.doneAt));
+  h += '<div class="card"><h3>To fix <span class="m">'+rm(sum(a, x => x.budget))+'</span></h3>' + (a.length ? a.map(houseRow).join('') : empty('Nothing broken', 'Snap a photo when something needs fixing, like a leaking pipe or a broken door hinge. Give it a budget and how urgent it is.', 'Add a repair', 'house')) + '</div>';
+  if (done.length) h += '<details class="card"><summary>Fixed ('+done.length+')</summary>'+done.slice(0, 40).map(houseRow).join('')+'</details>'; }
+ else if (ui.house === 'service') { const a = svc.slice().sort((p, q) => svcDue(p).localeCompare(svcDue(q)));
+  h += '<div class="card"><h3>Servicing schedule <span class="m">'+rm(sum(svc, x => x.budget * 12 / (x.every || 12)))+' a year</span></h3>' + (a.length ? a.map(houseRow).join('') : empty('No servicing yet', 'Add things that need regular care: aircond every 6 months, water filter, car, gas tank, pest control, gutters.', 'Add servicing', 'house')) + '</div>' +
+   (a.length ? '' : '<div class="card"><h3>Quick add</h3><div class="chips">'+[['Aircond service',6,150],['Water filter change',6,120],['Pest control',6,200],['Gutter and roof check',12,150],['Water heater check',12,100],['Car service',6,350]].map(([n,e,b]) => '<button class="chip" data-svc-quick="'+esc(n)+'" data-e="'+e+'" data-b="'+b+'">+ '+esc(n)+'</button>').join('')+'</div></div>'); }
+ else { const a = openPl.slice().sort((p, q) => (p.by||'9999').localeCompare(q.by||'9999') || (URG_ORDER[p.urg]??2) - (URG_ORDER[q.urg]??2)), done = pl.filter(x => x.doneAt);
+  h += '<div class="card"><h3>Future plans <span class="m">'+rm(sum(a, x => x.budget))+' total</span></h3>' + (a.length ? a.map(houseRow).join('') : empty('No plans yet', 'Dream a little: swap out the sofa, build a kitchen cabinet, repaint the living room. Give each a budget and a target month.', 'Add a plan', 'house')) + '<p class="note">Tip: for a big plan, pick "Start a new savings goal" in its form. The tabung progress then shows here.</p></div>';
+  if (done.length) h += '<details class="card"><summary>Done ('+done.length+')</summary>'+done.map(houseRow).join('')+'</details>'; }
+ return h; }
+function houseDone(x){ const prev = strip(x);
+ if (x.kind === 'service') { const nx = addMonthsDate(t0(x), x.every || 6); api.upd('upkeep', x.id, {log: [...(x.log||[]), {d: today(), by: meId() || ''}].slice(-60), next: nx}); return toast(x.title + ' done. Next one ' + dShort(nx) + '.', {icon: 'ok', undo: () => api.set('upkeep', x.id, prev), action: x.budget ? {label: 'Log spending', fn: () => spendForm(houseSpend(x))} : null, ms: 8000}); }
+ api.upd('upkeep', x.id, {doneAt: today(), cost: x.budget || 0});
+ toast((x.kind === 'plan' ? 'Done: ' : 'Fixed: ') + x.title + '. Alhamdulillah!', {icon: 'party', undo: () => api.set('upkeep', x.id, prev), action: x.budget ? {label: 'Log spending', fn: () => spendForm(houseSpend(x))} : null, ms: 8000}); }
+const houseSpend = x => { const pf = x.paidFrom || 'home', home = pf === 'home' || pf !== meId(); return {date: today(), amt: x.budget, note: x.title, cat: (S.cats[0]||{}).id || '', scope: home ? 'home' : 'mine', paidFrom: pf}; };
+const t0 = x => { const d = svcDue(x); return d > today() ? d : today(); };
+/* ---------- done list and rewards ---------- */
+// Finished chores waiting for the person who set them (or any parent if nobody set it) to approve.
+const canCheck = c => !!meId() && ((c.by && c.by === meId()) || ((!c.by || !member(c.by)) && ADULT(me())));
+const toCheck = () => { const out = []; S.chores.forEach(c => (c.done||[]).forEach((e, i) => { if (e.pending && canCheck(c)) out.push({c, e, i}); })); return out.sort((a, b) => a.e.d.localeCompare(b.e.d)); };
+const proofThumb = (e, c, i) => e.file ? '<button type="button" class="thumb sm" data-proof="'+esc(c.id)+'" data-i="'+i+'">'+(e.file.thumb ? '<img src="'+esc(e.file.thumb)+'" alt="Photo">' : 'PDF')+'</button>' : av(e.by);
+function checkCard(){ const q = toCheck(); if (!q.length) return '';
+ return '<div class="card"><h3>To check <span class="m">'+q.length+'</span></h3>'+q.map(({c, e, i}) => '<div class="row">'+proofThumb(e, c, i)+'<div class="main"><div class="t">'+esc(c.title)+'</div><div class="m">'+esc(mName(e.by))+' · '+esc(dShort(e.d))+(ePts({...e, pending: false}, c) ? ' · '+ptsTxt(ePts({...e, pending: false}, c)) : '')+'</div></div><button type="button" class="btn ghost" data-reject="'+esc(c.id)+'" data-i="'+i+'">Not done</button><button class="chk" data-approve="'+esc(c.id)+'" data-i="'+i+'" aria-label="Approve">'+CHECK+'</button></div>').join('')+'</div>'; }
+const ePts = (e, c) => e.pending || e.rej ? 0 : e.p != null ? Number(e.p) || 0 : Number(c.pts) || 0;
+const monOf = t => addDays(t, -((pd(t).getDay()+6)%7));
+const doneLog = (from, missed) => { const out = []; S.chores.forEach(c => (c.done||[]).forEach((e, i) => { if (e.d >= from && !!e.missed === !!missed) out.push({c, e, i}); })); return out.sort((a, b) => b.e.d.localeCompare(a.e.d) || a.c.title.localeCompare(b.c.title)); };
+const earned = id => S.chores.reduce((n, c) => n + (c.done||[]).filter(e => (e.by||'') === id).reduce((s, e) => s + ePts(e, c), 0), 0);
+const spentPts = id => sum(S.redeems.filter(r => r.who === id), r => r.cost);
+// Kid-friendly points: late chores earn half, a clean week earns a bonus, unspent points grow every Monday.
+const PTS_START = '2026-11-30', WEEK_BONUS = 5, INTEREST = 0.05;
+const earnedIn = (id, a, b) => S.chores.reduce((n, c) => n + (c.done||[]).filter(e => (e.by||'') === id && e.d >= a && e.d <= b).reduce((s, e) => s + ePts(e, c), 0), 0);
+const redeemedIn = (id, a, b) => sum(S.redeems.filter(r => r.who === id && (r.at||'') >= a && (r.at||'') <= b), r => r.cost);
+// A clean week: they finished at least one chore due that week, everything due that week was done on time, and nothing is left open.
+function cleanWeek(id, w){ const end = addDays(w, 6); let n = 0, ok = true;
+ S.chores.forEach(c => { (c.done||[]).forEach(e => { if ((e.by||'') !== id || !e.due || e.due < w || e.due > end) return; n++; if (e.missed || e.late || e.d > e.due) ok = false; }); if (choreOpen(c) && c.who === id && c.due && c.due >= w && c.due <= end) ok = false; });
+ return ok && n > 0; }
+function ptsBook(id){ const t = today(), cur = monOf(t); let bal = earnedIn(id, '', addDays(PTS_START, -1)) - redeemedIn(id, '', addDays(PTS_START, -1)), interest = 0, bonus = 0, lastInt = 0, lastBonus = 0;
+ for (let w = PTS_START, n = 0; w <= cur && n < 520; w = addDays(w, 7), n++) {
+  if (w > PTS_START) { const prevW = addDays(w, -7); lastBonus = cleanWeek(id, prevW) ? WEEK_BONUS : 0; bonus += lastBonus; bal += lastBonus; lastInt = bal > 0 ? Math.floor(bal * INTEREST) : 0; interest += lastInt; bal += lastInt; }
+  bal += earnedIn(id, w, addDays(w, 6)) - redeemedIn(id, w, addDays(w, 6)); }
+ return {bal: Math.round(bal * 10) / 10, interest: Math.round(interest * 10) / 10, bonus, lastInt, lastBonus}; }
+const ptsLeft = id => ptsBook(id).bal;
+// This week so far, for the "keep going" nudge.
+const weekStatus = id => { const w = monOf(today()), end = addDays(w, 6); let late = 0, left = 0; S.chores.forEach(c => { (c.done||[]).forEach(e => { if ((e.by||'') === id && e.due >= w && e.due <= end && (e.missed || e.late || e.d > e.due)) late++; }); if (choreOpen(c) && c.who === id && c.due && c.due <= end) left++; }); return {late, left}; };
+const ptsTxt = n => n + ' pt' + (n == 1 ? '' : 's');
+function vDone(){ const t = today(), from = ui.doneRange === 'week' ? monOf(t) : t; const chk = checkCard();
+ const log = doneLog(from).filter(x => ui.who === 'all' || (x.e.by||'') === ui.who);
+ const openToday = S.chores.filter(c => choreOpen(c) && !missedNow(c) && (c.due||t) <= t && (ui.who === 'all' || c.who === ui.who));
+ let h = chk + '<div class="chips">'+[['today','Today'],['week','This week']].map(([v,l]) => '<button class="chip'+(ui.doneRange===v?' on':'')+'" data-done-range="'+v+'">'+l+'</button>').join('')+'</div>';
+ h += '<div class="chips"><button class="chip'+(ui.who==='all'?' on':'')+'" data-who="all">Everyone</button>'+S.members.map(m => '<button class="chip'+(ui.who===m.id?' on':'')+'" data-who="'+esc(m.id)+'">'+av(m.id)+esc(m.name)+'</button>').join('')+'</div>';
+ h += '<div class="stats"><div class="stat"><div class="l">Done '+(ui.doneRange === 'week' ? 'this week' : 'today')+'</div><div class="v">'+log.length+'</div></div><div class="stat"><div class="l">Points earned</div><div class="v">'+sum(log, x => ePts(x.e, x.c))+'</div></div><div class="stat"><div class="l">Still to do today</div><div class="v">'+openToday.length+'</div></div></div>';
+ if (!log.length) h += '<div class="card"><div class="m" style="color:var(--muted)">Nothing ticked off '+(ui.doneRange === 'week' ? 'since Monday' : 'today')+' yet.</div></div>';
+ else { const days = [...new Set(log.map(x => x.e.d))];
+  h += days.map(d => { const rows = log.filter(x => x.e.d === d);
+   return '<div class="card"><h3>'+(d === t ? 'Today' : d === addDays(t,-1) ? 'Yesterday' : esc(dShort(d)))+' <span class="m">'+rows.length+' done</span></h3>'+rows.map(({c, e, i}) => '<div class="row">'+proofThumb(e, c, i)+'<div class="main"><div class="t">'+esc(c.title)+'</div><div class="m">'+esc(e.by ? mName(e.by) : 'Someone')+(ePts(e, c) ? ' · +'+ptsTxt(ePts(e, c)) : '')+(e.late ? ' (late, half points)' : '')+(e.pending ? ' · waiting for '+esc(member(c.by) ? mName(c.by) : 'a parent')+' to check' : e.okBy ? ' · checked by '+esc(mName(e.okBy)) : '')+'</div></div><button class="chk on" data-undo-done="'+esc(c.id)+'" data-i="'+i+'" aria-label="Not done after all">'+CHECK+'</button></div>').join('')+'</div>'; }).join(''); }
+ const missed = doneLog(from, true).filter(x => ui.who === 'all' || (x.e.by||'') === ui.who);
+ if (missed.length) h += '<div class="card"><h3>Missed <span class="m">'+missed.length+'</span></h3>'+missed.map(({c, e}) => '<div class="row">'+av(e.by)+'<div class="main"><div class="t">'+esc(c.title)+'</div><div class="m">'+esc(e.by ? mName(e.by) : 'Someone')+' · '+esc(dShort(e.due))+(c.byTime ? ' · by '+esc(fmtTime(c.byTime)) : '')+'</div></div><span class="tag late">Missed</span></div>').join('')+'</div>';
+ if (openToday.length) h += '<div class="card"><h3>Not done yet <span class="m">'+openToday.length+'</span></h3>'+sortChores(openToday).map(choreRow).join('')+'</div>';
+ return h; }
+function vRewards(){ const pend = S.redeems.filter(r => !r.given).sort((a, b) => (a.at||'').localeCompare(b.at||'')), given = S.redeems.filter(r => r.given).sort((a, b) => (b.givenAt||b.at||'').localeCompare(a.givenAt||a.at||''));
+ let h = '';
+ if (S.members.length) h += '<div class="card"><h3>Points to spend</h3><div class="board">'+S.members.map(m => { const b = ptsBook(m.id), ws = weekStatus(m.id); return '<div>'+av(m.id)+'<div><div class="v">'+b.bal+'</div><div class="m">'+esc(m.name)+'</div>'+(b.lastInt || b.lastBonus ? '<div class="m" style="color:var(--pandan)">'+[b.lastBonus ? '+'+b.lastBonus+' clean week' : '', b.lastInt ? '+'+b.lastInt+' interest' : ''].filter(Boolean).join(', ')+' this Monday</div>' : '')+(ws.late ? '' : ws.left ? '<div class="m" style="color:var(--muted)">'+ws.left+' to go for +'+WEEK_BONUS+'</div>' : '')+'</div></div>'; }).join('')+'</div><p class="note" style="margin-bottom:0">Each chore adds its points. Done late, it earns half. Finish all your chores on time Monday to Sunday for a +'+WEEK_BONUS+' bonus. Every Monday, unspent points grow by '+Math.round(INTEREST*100)+'% (1 point for every 20 saved), so saving up pays.</p></div>';
+ if (pend.length) h += '<div class="card"><h3>Waiting to be given <span class="m">'+pend.length+'</span></h3>'+pend.map(r => '<div class="row">'+av(r.who)+'<div class="main"><div class="t">'+esc(r.title)+'</div><div class="m">'+esc(mName(r.who))+' · '+ptsTxt(r.cost)+' · asked '+esc(dShort(r.at))+'</div></div>'+(kidMode() ? '<span class="tag soon">Waiting</span></div>' : '<button class="btn ghost" data-red-cancel="'+esc(r.id)+'">Cancel</button><button class="chk" data-red-given="'+esc(r.id)+'" aria-label="Mark given">'+CHECK+'</button></div>')).join('')+'</div>';
+ const rw = S.rewards.filter(r => !kidMode() || !r.forWho || r.forWho === kidId).slice().sort((a, b) => (Number(a.cost)||0) - (Number(b.cost)||0));
+ h += '<div class="card"><h3>Rewards '+(kidMode() ? '' : '<button class="link" data-act="reward">Add</button>')+'</h3>' + (rw.length ? rw.map(r => { const can = S.members.some(m => ptsLeft(m.id) >= (Number(r.cost)||0));
+  return '<div class="row"><div class="main" data-edit-reward="'+esc(r.id)+'"><div class="t">'+esc(r.title)+'</div><div class="m">'+ptsTxt(Number(r.cost)||0)+(r.forWho ? ' · just for '+esc(mName(r.forWho)) : '')+(r.note ? ' · '+esc(r.note) : '')+'</div></div><button class="btn'+(can?'':' ghost')+'" data-redeem="'+esc(r.id)+'">Redeem</button></div>'; }).join('') : empty('No rewards yet', 'Add treats the family can earn with chore points, like extra screen time, ice cream, or choosing the weekend outing.', 'Add a reward', 'reward')) + '</div>';
+ if (given.length) h += '<details class="card"><summary>Given ('+given.length+')</summary>'+given.slice(0, 40).map(r => '<div class="row">'+av(r.who)+'<div class="main"><div class="t">'+esc(r.title)+'</div><div class="m">'+esc(mName(r.who))+' · '+ptsTxt(r.cost)+' · given '+esc(dShort(r.givenAt||r.at))+'</div></div><button class="chk on" data-red-ungive="'+esc(r.id)+'" aria-label="Not given yet">'+CHECK+'</button></div>').join('')+'</details>';
+ return h; }
+function rewardForm(r, onSaved){ r = r || {cost: 10};
+ openSheet({item: r, col: 'rewards', title: r.id ? 'Edit reward' : 'New reward', submit: 'Save', body:
+  field('Reward', inp('title', r.title, 'placeholder="e.g. 30 min extra screen time" required')) +
+  '<div class="two"><div>'+field('Costs (points)', inp('cost', r.cost, 'type="number" min="1" max="10000" inputmode="numeric"'))+'</div><div>'+field('Note', inp('note', r.note, 'placeholder="optional"'))+'</div></div>' + field('Who can redeem it', '<select name="forWho">'+memberOpts(r.forWho || '', 'Anyone')+'</select>'),
+  onDelete: r.id ? () => { const prev = strip(r); api.del('rewards', r.id); toast('Reward deleted', () => api.set('rewards', r.id, prev)); } : null,
+  onSubmit: f => { const title = f.title.value.trim(), cost = Math.round(num(f.cost.value)); if (!title) { f.title.focus(); return false; } if (!(cost > 0)) { f.cost.focus(); return false; } const d = {title, cost, note: f.note.value.trim(), forWho: f.forWho.value}; if (r.id) api.upd('rewards', r.id, d); else { const id = rid(); api.set('rewards', id, {...d, by: meId(), edBy: meId() || '', edAt: stampNow(), hist: histAdd(null, 'added')}); if (onSaved) onSaved(id); } } }); }
+function redeemForm(r){ const cost = Number(r.cost)||0; const ms = (kidMode() ? S.members.filter(m => m.id === kidId) : r.forWho ? S.members.filter(m => m.id === r.forWho) : S.members).slice().sort((a, b) => ptsLeft(b.id) - ptsLeft(a.id));
+ if (!ms.length) return toast('Add family members first.', {icon: 'info'});
+ const first = ms.find(m => ptsLeft(m.id) >= cost);
+ if (!first) return toast('Nobody has '+ptsTxt(cost)+' yet. Most is '+ptsTxt(Math.max(0, ptsLeft(ms[0].id)))+' ('+ms[0].name+').', {icon: 'info'});
+ openSheet({title: 'Redeem: ' + r.title, submit: 'Redeem', body:
+  '<p class="note" style="margin-top:0">Costs '+ptsTxt(cost)+'.</p>' + field('Who is redeeming', '<select name="who">'+ms.map(m => '<option value="'+esc(m.id)+'"'+(first && m.id === first.id ? ' selected' : '')+(ptsLeft(m.id) < cost ? ' disabled' : '')+'>'+esc(m.name)+' ('+ptsTxt(ptsLeft(m.id))+(ptsLeft(m.id) < cost ? ', not enough' : '')+')</option>').join('')+'</select>'),
+  onSubmit: f => { const who = f.who.value, m = member(who); if (!m || ptsLeft(who) < cost) { toast('Not enough points yet.', {icon: 'info'}); return false; }
+   const left = ptsLeft(who) - cost; const d = {reward: r.id, title: r.title, cost, who, by: meId() || '', at: today(), given: false}; const id = rid(); api.set('redeems', id, d);
+   toast(m.name + ' redeemed ' + r.title + '. ' + ptsTxt(left) + ' left.', {icon: 'party', undo: () => api.del('redeems', id), ms: 7000}); } }); }
+function vChoreList(){ const t = today(); const list = S.chores.filter(c => kidMode() ? (c.who === kidId || !c.who || c.by === kidId) : (ui.who === 'all' || c.who === ui.who || (ui.who === '' && !c.who)));
+ const late = sortChores(list.filter(c => choreOpen(c) && c.due < t)), now = list.filter(c => choreOpen(c) && c.due === t), next = sortChores(list.filter(c => choreOpen(c) && c.due > t)), done = list.filter(c => !choreOpen(c));
+ const mon = addDays(t, -((pd(t).getDay()+6)%7)); const pts = {}; S.chores.forEach(c => (c.done||[]).forEach(e => { if (e.d >= mon) pts[e.by||''] = (pts[e.by||''] || 0) + ePts(e, c); }));
+ let h = checkCard() + '<div class="chips"><button class="chip'+(ui.who==='all'?' on':'')+'" data-who="all">Everyone</button>'+S.members.map(m => '<button class="chip'+(ui.who===m.id?' on':'')+'" data-who="'+esc(m.id)+'">'+av(m.id)+esc(m.name)+'</button>').join('')+'</div>';
+ if (S.members.length) h += '<div class="card"><h3>Points this week</h3><p class="note" style="margin:-4px 0 10px">Counted from Monday. Resets each week.</p><div class="board">'+S.members.map(m => '<div>'+av(m.id)+'<div><div class="v">'+(pts[m.id]||0)+'</div><div class="m">'+esc(m.name)+'</div></div></div>').join('')+'</div></div>';
+ if (!list.length) return h + '<div class="card">'+empty('No chores yet', 'Add jobs like washing dishes or taking out the rubbish, give them to someone, and choose how often they repeat.', 'Add a chore', 'chore')+'</div>';
+ const sec = (title, a) => a.length ? '<div class="card"><h3>'+title+' <span class="m">'+a.length+'</span></h3>'+a.map(choreRow).join('')+'</div>' : '';
+ return h + sec('Late <span class="m">· half points now</span>', late) + sec('Today', now) + sec('Coming up', next) + (done.length ? '<details class="card"><summary>Finished one-off chores ('+done.length+')</summary>'+done.map(choreRow).join('')+'</details>' : ''); }
+
+function vMoney(){ const k = ui.month; let h = segBar([['budget','Budget'],['bills','Commitments|Bills'],['savings','Savings'],['pockets','Pockets']], ui.money, 'data-money');
+ const sc = ui.scope || 'home'; const sp = spouse(); const spShared = sp && [...S.bills, ...S.goals, ...S.spend].some(x => inScope(x, sp.id));
+ if (ui.money === 'pockets') return h + vPockets();
+ if (me()) h += '<div class="chips">'+[['home','Household'],['mine','Mine'], ...(spShared ? [[sp.id, sp.name + '\'s (shared)']] : [])].map(([v,l]) => '<button class="chip'+(sc===v?' on':'')+'" data-scope="'+esc(v)+'">'+esc(l)+'</button>').join('')+'</div>';
+ const F = x => inScope(x, me() ? sc : 'home'); ui.scopeNew = sc === 'mine' ? 'mine' : 'home';
+ if (ui.money !== 'savings') h += '<div class="mnav"><button data-mo="-1" aria-label="Previous month">‹</button><b>'+esc(mLabel(k))+'</b><button data-mo="1" aria-label="Next month">›</button></div>';
+ if (ui.money === 'budget') h += inboxCard();
+ if (ui.money === 'budget') { const sp = monthSpend(k, F); const cats = S.cats.slice().sort((a,b) => (a.order||0)-(b.order||0)); const lim = sum(cats, c => limOf(c, me() ? (sc === 'home' ? 'home' : sc === 'mine' ? 'mine' : 'other') : 'home')), tot = sum(sp, x => x.amt);
+  let bAvail = null, bSpent = 0;
+  { const inc = sc === 'mine' ? (Number(myMoney.income)||0) + nafIn(k) : sc === 'home' ? potIn(k) : 0;
+   if (sc === 'home' || sc === 'mine') { const vw = sc === 'mine' ? 'me' : 'home', carry = carryIn(k, vw), sv = savedIn(k, vw), given = vw === 'me' ? Math.max(0, givenFrom(meId(), k) - repaidTo(meId(), k)) : Math.max(0, givenFrom('home', k) - repaidTo('home', k)); const com = sum(activeBills(k, sc === 'mine' ? fromMe : fromPot), b => b.amt) + (sc === 'mine' && me() ? myChip(k) + nafOut(k) + zakatOut(k) : 0); const avail = inc + carry - com, free = avail - lim; const spentP = sum(monthSpend(k, sc === 'mine' ? fromMe : fromPot), x => x.amt) + given, pot = avail - spentP - sv; bAvail = inc || carry ? avail : null; bSpent = spentP; const nextM = mLabel(addMonths(k, 1)).split(' ')[0], prevM = mLabel(addMonths(k, -1)).split(' ')[0], past = k < ym(today());
+    const line = (l, v, cls) => '<div class="fl'+(cls?' '+cls:'')+'"><span>'+l+'</span><b>'+v+'</b></div>';
+    h += closeAsk(k, vw) + '<div class="card flow"><h3>How this month adds up <button class="link" data-act="settings">'+(sc === 'mine' ? 'My income' : 'Chip-ins')+'</button></h3>' + (inc ? 
+     (sc === 'mine' ? line('My take-home income', rm(Number(myMoney.income)||0)) + nafPayers().filter(m => m.nafkahTo === meId()).map(m => line('+ Nafkah from '+esc(m.name)+(nafPaid(m, k) ? '' : ' <span class="m">(not received yet)</span>'), rm(nafPaid(m, k) ? m.nafkah : 0), 'ex')).join('') + (nafOut(k) ? line('− Nafkah to '+esc(mName(me().nafkahTo)), rm(nafOut(k))) : '') + (zk().on ? line('− Zakat pendapatan' + (zakatCalc().below ? ' <span class="m">(below nisab)</span>' : ''), rm2(zakatOut(k))) : '') : S.members.some(m => m.chip && m.chipDay) ? S.members.filter(m => m.chip).map(m => m.chipDay ? chipRow(m, k) : line(esc(m.name)+'\'s chip-in', rm(m.chip))).join('') : line('Regular chip-ins', rm(sum(S.members, m => m.chip)))) + (sc === 'mine' ? '' : extrasOf(k).map(e => '<div class="fl ex" data-edit-extra="'+esc(e.id)+'"><span>+ Extra from '+esc(mName(e.who))+(e.note ? ' <span class="m">('+esc(e.note)+')</span>' : '')+'</span><b>'+rm(e.amt)+'</b></div>').join('') + '<div class="fl"><button type="button" class="link" data-act="extra">+ Add extra chip-in for '+esc(mLabel(k).split(' ')[0])+'</button></div>' + (extrasOf(k).length ? line('= Chipped in this month', rm(inc), 'tot') : '')) + (carry ? line(k === opening(vw).k ? (opening(vw).mode === 'now' ? (carry > 0 ? '+' : '−') + ' Adjusted to match real balance' : carry > 0 ? '+ Balance at start of month' : '− Short at start of month') : carry > 0 ? '+ Carried from '+esc(prevM) : '− Short from '+esc(prevM), rm(Math.abs(carry)), carry > 0 ? 'ex' : 'bad') : '') + (sc === 'mine' ? (() => { const mb = activeBills(k, fromMe), hb = sum(mb.filter(isHome), x => x.amt), ob = sum(mb.filter(x => !isHome(x)), x => x.amt); return line('− Chip-in to the household pot', rm(myChip(k))) + (hb ? line('− Household commitments I pay', rm(hb)) : '') + line('− My own commitments', rm(ob)); })() : line('− Commitments (bills, loans)', rm(com))) + line('= Budget for spending', rm(avail), 'tot') + line('− Spent' + (given ? ' and given to family' : '') + (past ? '' : ' so far'), rm(spentP)) + line('− Put into savings', rm(sv)) + line(pot < 0 ? '= Overspent by' : past ? '= Not saved, carried to '+esc(nextM) : '= Potential saving', rm(Math.abs(pot)), pot < 0 ? 'bad' : 'good') + '<div class="bar" style="margin-top:8px"><i class="'+(spentP>avail?'over':'')+'" style="width:'+(avail > 0 ? Math.min(100, spentP/avail*100) : 100).toFixed(1)+'%"></i></div><div class="m" style="margin-top:4px">'+(pot > 0 && !past ? 'Move it into a goal under <button type="button" class="link" data-money="savings">Savings</button>. At the end of '+esc(mLabel(k).split(' ')[0])+' the app asks you to check what is left before it carries into '+esc(nextM)+'.' : pot < 0 ? 'At the end of the month you can confirm or correct this before it carries into '+esc(nextM)+'.' : '')+(sc === 'mine' || !lim ? '' : ' Category limits add up to '+rm(lim)+(free < 0 ? ', '+rm(-free)+' more than the budget.' : '.'))+'</div><div class="fl"><button type="button" class="link" data-balance="'+vw+'">Numbers not right? Adjust balance</button></div>'
+     : '<div class="m" style="color:var(--muted)">'+(sc === 'mine' ? 'Add your take-home income under Household to see what is left for spending.' : 'Set each person\'s chip-in under Household. Then this shows chip-ins, minus commitments, and what is left for your categories.')+'</div>') + '</div>'; } }
+  if (bAvail != null) { const lf = bAvail - bSpent; h += '<div class="stats"><div class="stat"><div class="l">Budget for spending</div><div class="v">'+rm(bAvail)+'</div></div><div class="stat"><div class="l">Spent</div><div class="v">'+rm(bSpent)+'</div></div><div class="stat"><div class="l">'+(lf<0?'Over by':'Left to spend')+'</div><div class="v" style="color:'+(lf<0?'var(--chili)':'var(--pandan)')+'">'+rm(Math.abs(lf))+'</div></div></div>'; }
+  else h += '<div class="stats"><div class="stat"><div class="l">Spent</div><div class="v">'+rm(tot)+'</div></div><div class="stat"><div class="l">Category limits</div><div class="v">'+(lim ? rm(lim) : '<button class="link" data-act="cats" style="font-size:16px">Set limits</button>')+'</div></div>'+(lim ? '<div class="stat"><div class="l">'+(lim-tot<0?'Over by':'Left')+'</div><div class="v" style="color:'+(lim-tot<0?'var(--chili)':'var(--pandan)')+'">'+rm(Math.abs(lim-tot))+'</div></div>' : '')+'</div>';
+  if (!cats.length) return h + '<div class="card">'+empty('Set your monthly budget', 'Make categories like groceries and petrol with a monthly limit, then log spending as it happens.', 'Set up categories', 'cats')+'</div>';
+  h += '<div class="card"><h3>By category <button class="link" data-act="cats">'+(sc === 'mine' ? 'Edit my limits' : sc === 'home' || !me() ? 'Edit limits' : 'Edit categories')+'</button></h3>' + (lim ? '<p class="note" style="margin:-4px 0 6px">Limits add up to '+rm(lim)+(bAvail != null ? (lim > bAvail ? ', '+rm(lim - bAvail)+' more than your budget for spending.' : ' of your '+rm(bAvail)+' budget for spending.') : '.')+'</p>' : '') + cats.map(c => { const s = sum(sp.filter(x => x.cat === c.id), x => x.amt); const cl = limOf(c, me() ? (sc === 'home' ? 'home' : sc === 'mine' ? 'mine' : 'other') : 'home'), p = cl ? s/cl*100 : 0; return '<div style="padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+esc(c.name)+'</b><span class="amt">'+rm(s)+' <span class="m">'+(cl ? '/ '+rm(cl) : 'no limit')+'</span></span></div><div class="bar"><i class="'+(p>100?'over':p>85?'warn':'')+'" style="width:'+Math.min(100,p).toFixed(1)+'%"></i></div></div>'; }).join('') + '</div>';
+  const rows = sp.slice().sort((a,b) => b.date.localeCompare(a.date));
+  h += '<div class="card"><h3>Spending <span style="display:flex;gap:12px;align-items:center"><span class="m">'+rows.length+' items</span>'+(LITE ? '' : '<button class="link" data-act="payalerts">Auto-log</button>')+'</span></h3>' + (rows.length ? rows.map(x => { const c = S.cats.find(c => c.id === x.cat); return '<div class="row"><div class="main" data-edit-spend="'+esc(x.id)+'"><div class="t">'+esc(x.note || (c ? c.name : 'Spending'))+'</div><div class="m">'+clipMark(x.file)+esc(dShort(x.date))+' · '+esc(c ? c.name : 'No category')+(x.who ? ' · '+esc(mName(x.who)) : '')+scopeTag(x)+'</div></div><div class="amt">'+rm2(x.amt)+'</div></div>'; }).join('') : '<div class="m" style="color:var(--muted)">Nothing logged this month. Tap + to add.</div>') + '</div>';
+ }
+ if (ui.money === 'bills') { const bl = activeBills(k, F).sort((a,b) => (a.day||0)-(b.day||0)); const tot = sum(bl, b => b.amt), paid = sum(bl.filter(b => b.paid && b.paid[k]), b => b.amt); const inc = sc === 'mine' ? Number(myMoney.income)||0 : sc === 'home' ? potIn(k) : 0; const loans = sum(bl.filter(b => b.kind === 'Loan'), b => b.amt);
+  h += '<div class="stats"><div class="stat"><div class="l">Each month</div><div class="v">'+rm(tot)+'</div></div><div class="stat"><div class="l">Still to pay</div><div class="v">'+rm(tot-paid)+'</div></div>'+(inc ? '<div class="stat"><div class="l">Loans vs income</div><div class="v" style="color:'+(loans/inc>.6?'var(--chili)':'inherit')+'">'+Math.round(loans/inc*100)+'%</div></div>' : '')+'</div>';
+  h += (sc === 'home' ? zakatHouseCard(k) : sc === 'mine' && zk().on ? '<div class="card"><h3>Zakat pendapatan <button class="link" data-act="settings">Settings</button></h3>'+zakatRow(k)+'<p class="note">'+esc(zakatCalc().below ? 'Below the nisab for now, so nothing is due.' : zakatCalc().how || '')+'</p></div>' : '') + (bl.length ? '<div class="card"><h3>'+esc(mLabel(k))+' <span class="m">tick when paid</span></h3>'+bl.map(b => billRow(b,k)).join('')+'</div>' + (inc ? '<p class="note">Loans vs income is a rough debt service ratio. Banks look at gross income and their own rules, so treat it as a guide.</p>' : '') : '<div class="card">'+empty('No commitments yet', 'Add monthly bills, loans, insurance and subscriptions. Tick each one when it is paid and the app reminds you on Home.', 'Add a commitment', 'bill')+'</div>');
+ }
+ if (ui.money === 'savings') { const goals = S.goals.filter(F); const tot = sum(goals, g => g.saved);
+  h += '<div class="stats"><div class="stat"><div class="l">Saved in all goals</div><div class="v">'+rm(tot)+'</div></div><div class="stat"><div class="l">Goals</div><div class="v">'+goals.length+'</div></div></div>';
+  h += goals.length ? goals.map(g => { const p = g.target ? Math.min(100, (g.saved||0)/g.target*100) : 0; let pace = ''; if (g.by && g.target > g.saved) { const [y,m] = g.by.split('-').map(Number), [cy,cm] = ym(today()).split('-').map(Number); const ml = (y*12+m) - (cy*12+cm); pace = ml > 0 ? rm(Math.ceil((g.target-g.saved)/ml)) + ' a month to reach it by ' + mLabel(g.by) : 'Target date has passed'; } else if (g.target && g.saved >= g.target) pace = 'Goal reached';
+   return '<div class="card"><h3 style="margin-bottom:2px">'+esc(g.name)+' <button class="link" data-edit-goal="'+esc(g.id)+'">Edit</button></h3>'+(S.upkeep.filter(u => u.goalId === g.id && !u.doneAt).map(u => '<div class="m">For House plan: <a href="#house">'+esc(u.title)+'</a></div>').join(''))+(S.bills.filter(c => c.goalId === g.id).map(c => '<div class="m">Monthly '+rm(c.amt)+' from commitment <a href="#money" data-money="bills">'+esc(c.name)+'</a></div>').join(''))+(S.events.filter(v => v.goalId === g.id && (v.date >= today() || (v.repeat && v.repeat !== 'none'))).map(v => '<div class="m">For event: <a href="#plan">'+esc(v.title)+'</a> on '+esc(dShort(v.date))+'</div>').join(''))+((g.where || !isHome(g)) ? '<div class="m" style="color:var(--muted)">'+esc(g.where || '')+scopeTag(g).replace(/^ · /, g.where ? ' · ' : '')+'</div>' : '')+'<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><span style="font-size:28px;font-weight:800;letter-spacing:-.02em">'+rm(g.saved)+'</span><span class="m" style="color:var(--muted)">of '+rm(g.target)+' · '+Math.round(p)+'%</span></div><div class="bar" style="height:14px"><i style="width:'+p.toFixed(1)+'%"></i></div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap"><span class="m" style="color:var(--muted)">'+esc(pace)+(isHome(g) && (g.log||[]).length ? (() => { const l = g.log[g.log.length-1]; return l.by && member(l.by) ? (pace ? '. ' : '') + esc(mName(l.by)) + (l.a > 0 ? ' added ' : ' took out ') + rm2(Math.abs(l.a)) + ' on ' + esc(dShort(l.d)) : ''; })() : '')+'</span><button class="btn" data-dep="'+esc(g.id)+'">Add money</button></div></div>'; }).join('') : '<div class="card">'+empty('No savings goals yet', 'Set a target like an emergency fund, Raya or a family trip, and record what you put in.', 'Start a goal', 'goal')+'</div>';
+ }
+ return h; }
+
+/* ---------- "Tolong" requests ---------- */
+// A friendly ask to one person: chores (optionally assigned to them) and things to buy, sent as a note with its own push title.
+const joinMs = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' dan ' + a[a.length - 1];
+function tolongText(to, chores, buys, extra){ const me = mName(meId()) || 'Saya', who = mName(to) || ''; const parts = [];
+ if (chores.length) parts.push((who ? who + ', tolong ' : 'Tolong ') + joinMs(chores.map(c => c.toLowerCase())) + '.');
+ if (buys.length) parts.push((chores.length ? 'Tolong beli juga ' : (who ? who + ', tolong beli ' : 'Tolong beli ')) + joinMs(buys) + '.');
+ if (extra) parts.push(extra);
+ return parts.join(' ') + '\nTerima kasih! Love, ' + me + ' 💕'; }
+function tolongForm(to, mode){ const others = S.members.filter(m => m.id !== meId()); if (!others.length) return toast('Add family members under Household first.'); to = to || (spouse() || others[0]).id;
+ const ch = sortChores(S.chores.filter(c => choreOpen(c) && (!c.due || diff(c.due) <= 7))), need = S.groceries.filter(g => g.st !== 'ok');
+ const box = (name, v, l, sub) => '<label class="cb" style="display:flex;gap:8px;align-items:flex-start;padding:6px 0"><input type="checkbox" name="'+name+'" value="'+esc(v)+'"><span>'+esc(l)+(sub ? ' <span class="m">'+esc(sub)+'</span>' : '')+'</span></label>';
+ openSheet({title: 'Minta tolong', submit: 'Send', body:
+  '<label>To</label><div class="chips" style="margin-bottom:0">'+others.map(m => '<label class="chip"><input type="radio" name="to" value="'+esc(m.id)+'"'+(to === m.id ? ' checked' : '')+' hidden>'+esc(m.name)+'</label>').join('')+'</div>' +
+  (ch.length ? '<details class="who"'+(mode === 'buy' ? '' : ' open')+'><summary>Chores</summary>'+ch.map(c => box('ch', c.id, c.title, c.who ? mName(c.who) : 'anyone')).join('')+'<label class="cb" style="margin-top:4px"><input type="checkbox" name="assign" checked> Also put the chores under their name</label></details>' : '') +
+  (need.length ? '<details class="who"'+(mode === 'buy' || !ch.length ? ' open' : '')+'><summary>Things to buy</summary>'+need.map(g => box('gb', g.id, g.name, g.qty || '')).join('')+'</details>' : '') +
+  field('Add a line (optional)', inp('extra', '', 'placeholder="e.g. Balik nanti singgah kedai ya" autocomplete="off"')) +
+  '<label>They will see</label><div class="note-p" style="--nc:'+NOTE_COL[1 % NOTE_COL.length]+';margin-top:4px"><div class="nt" id="tlPrev"></div></div>',
+  onSubmit: f => { const toV = [...$('#sheetForm').querySelectorAll('[name=to]')].find(r => r.checked)?.value; if (!toV) return false;
+   const cs = [...$('#sheetForm').querySelectorAll('[name=ch]:checked')].map(i => byId('chores', i.value)).filter(Boolean), gs = [...$('#sheetForm').querySelectorAll('[name=gb]:checked')].map(i => byId('groceries', i.value)).filter(Boolean), extra = f.extra.value.trim();
+   if (!cs.length && !gs.length && !extra) { toast('Pick a chore or something to buy.'); return false; }
+   const me = mName(meId()) || 'Someone', text = tolongText(toV, cs.map(c => c.title), gs.map(g => g.name + (g.qty ? ' (' + g.qty + ')' : '')), extra);
+   const title = cs.length ? me + ' assigned you ' + (cs.length === 1 ? 'a chore' : cs.length + ' chores') + '!' : gs.length ? me + ' minta tolong beli barang 🛒' : me + ' minta tolong';
+   api.add('notes', {text, title, kind: 'tolong', from: meId() || '', to: toV, at: new Date().toISOString(), color: 1, seen: [], hearts: [], ex: false});
+   if (f.assign && f.assign.checked) cs.filter(c => c.who !== toV).forEach(c => api.upd('chores', c.id, {who: toV, newFor: toV, tolongAt: stampNow()}));
+   gs.forEach(g => api.upd('groceries', g.id, {askTo: toV}));
+   toast('Sent to ' + mName(toV) + '. Terima kasih!', {icon: 'heart'}); } });
+ const sf = $('#sheetForm'), prev = () => { const toV = [...sf.querySelectorAll('[name=to]')].find(r => r.checked)?.value; sf.querySelectorAll('.chips .chip').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+  $('#tlPrev').innerHTML = esc(tolongText(toV, [...sf.querySelectorAll('[name=ch]:checked')].map(i => (byId('chores', i.value)||{}).title || ''), [...sf.querySelectorAll('[name=gb]:checked')].map(i => { const g = byId('groceries', i.value) || {}; return (g.name || '') + (g.qty ? ' (' + g.qty + ')' : ''); }), sf.extra.value.trim())).replace(/\n/g, '<br>'); };
+ sf.addEventListener('input', prev); sf.addEventListener('change', prev); prev(); }
+/* ---------- payment alerts inbox ---------- */
+// Bank/e-wallet payments sent in by a phone automation (see functions/index.js payIn) wait here, private to me, until logged or ignored.
+let INBOX = [], inboxSeen = false;
+const PAY_URL = 'https://asia-southeast1-snagwise.cloudfunctions.net/payIn';
+function inboxDel(id){ INBOX = INBOX.filter(x => x.id !== id); if (fs) guard(FB.deleteDoc(DP('inbox', id))); else { try { localStorage.setItem('rk-demo:inbox', JSON.stringify(INBOX)); } catch(e) {} } render(); }
+const CAT_HINTS = [[/lotus|tesco|mydin|aeon|giant|econsave|speedmart|99 ?speed|jaya grocer|village grocer|nsk|kk ?mart|runcit|pasar|mart\b|grocer|borong/i, /grocer|dapur|barang/i],
+ [/petronas|shell|petron|caltex|bhp|five|touch ?n ?go|tng|plus|toll|parking|park/i, /petrol|minyak|toll|transport|kereta/i],
+ [/restoran|restaurant|kedai makan|mamak|cafe|kopitiam|kfc|mcd|mcdonald|marrybrown|pizza|sushi|nasi|mee|warung|food|grab ?food|foodpanda|starbucks|zus|tealive|bakery/i, /eat|makan|food/i],
+ [/tnb|tenaga|syabas|air selangor|indah water|unifi|maxis|celcom|digi|umobile|yes\b|astro/i, /utilit|bil|top-?up/i],
+ [/klinik|clinic|farmasi|pharmacy|guardian|watsons|caring|hospital/i, /health|kesihatan|ubat/i],
+ [/sekolah|school|tadika|taska|kindergarten|book|popular|mph/i, /kid|school|anak/i]];
+function guessCat(to){ const t = String(to || '').toLowerCase(); if (!t) return '';
+ const past = S.spend.filter(x => x.note && x.note.toLowerCase() === t).sort((a, b) => (b.date||'').localeCompare(a.date||''))[0]; if (past && S.cats.some(c => c.id === past.cat)) return past.cat;
+ for (const [m, c] of CAT_HINTS) if (m.test(t)) { const cat = S.cats.find(x => c.test(x.name)); if (cat) return cat.id; } return ''; }
+function logInbox(x){ const last = S.spend.filter(s => s.who === meId()).sort((a, b) => (b.date||'').localeCompare(a.date||''))[0] || {};
+ spendForm({_inbox: x.id, amt: x.amt, note: x.to || '', date: x.at ? (d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date(x.at)) : today(), cat: guessCat(x.to) || last.cat || (S.cats[0]||{}).id || '', who: meId(), scope: last.scope || 'home', paidFrom: last.paidFrom || meId(), priv: last.priv, owner: last.owner}); }
+function inboxCard(){ if (!INBOX.length) return ''; const a = INBOX.slice().sort((p, q) => (q.at||'').localeCompare(p.at||''));
+ return '<div class="card ask"><h3>Payments to log <button class="link" data-act="payalerts">Setup</button></h3>' + a.map(x => '<div class="row"><div class="main" data-loginbox="'+esc(x.id)+'"><div class="t">'+esc(x.to || 'Payment')+'</div><div class="m">'+esc(x.at ? (d => dShort(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')) + ', ' + fmtTime(String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')))(new Date(x.at)) : '')+(x.src ? ' · '+esc(x.src) : '')+'</div></div><div class="amt">'+rm2(x.amt)+'</div><div class="acts" style="display:flex;gap:6px;margin-left:8px"><button class="btn sm" data-loginbox="'+esc(x.id)+'">Log</button><button class="btn ghost sm" data-skipinbox="'+esc(x.id)+'" aria-label="Ignore">✕</button></div></div>').join('') + '</div>'; }
+const newKey = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return Array.from(a, b => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join(''); };
+async function makePayKey(){ const old = myMoney.payKey, k = newKey(); if (fs) { await FB.setDoc(D('paykeys', k), {email: myKey(), member: meId() || '', at: stampNow()}); if (old) guard(FB.deleteDoc(D('paykeys', old))); } saveMyMoney({payKey: k}); return k; }
+function payAlertsForm(){ if (!meId()) return toast('Link yourself to a member under Household first.'); const k = myMoney.payKey, url = k ? PAY_URL + '?k=' + k : '';
+ const code = v => '<div style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><code style="flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;background:var(--layer);padding:8px;border-radius:8px">'+esc(v)+'</code><button type="button" class="btn ghost sm" data-copy="'+esc(v)+'">Copy</button></div>';
+ openSheet({title: 'Payment alerts', submit: 'Done', body:
+  '<p class="note">When you pay by bank QR, your phone sends the amount here. Rumah then shows it under "Payments to log" and sends you a notification, so you just pick the category. Only you see your payments.</p>' +
+  (k ? '<div class="banner" id="payLast" style="font-size:13px">Checking the last alert…</div>' +
+   '<div class="row" style="border:0"><div class="main"><div class="t">Notifications on this phone</div><div class="m">'+(!('Notification' in window) ? 'Not supported here. On iPhone, open Rumah from the Home Screen icon.' : Notification.permission === 'granted' ? (pushDone ? 'On, and this phone is registered.' : 'Allowed, registering this phone…') : Notification.permission === 'denied' ? 'Blocked. Allow notifications for Rumah in your phone settings.' : 'Not turned on yet.')+'</div></div>'+('Notification' in window && Notification.permission === 'default' ? '<button type="button" class="btn sm" data-act="notify">Turn on</button>' : '<button type="button" class="btn ghost sm" id="payTest">Test</button>')+'</div>' +
+   '<b>Your private link</b>' + code(url) + '<p class="note">Anyone with this link can add payments to your list, so keep it to yourself. <button type="button" class="link" id="newPayKey">Make a new link</button></p>' +
+   '<details class="who"><summary>Android: MacroDroid (free)</summary><ol style="padding-left:18px;margin:6px 0">' +
+   '<li>Install MacroDroid from Play Store. Add macro.</li><li><b>Trigger</b>: Notification → Notification received → pick your bank apps (MAE, CIMB OCTO, RHB, Bank Islam, TNG…) → Text contains <b>RM</b>.</li>' +
+   '<li><b>Action</b>: Web interactions → HTTP request. Method <b>GET</b>, URL below. Under Query parameters add <b>t</b> = <code>[notification_title] [notification]</code> (use the … button to insert them).</li>' +
+   '<li>Save. Allow MacroDroid notification access when asked.</li></ol>' + code(url + '&src=Android') + '</details>' +
+   '<details class="who"><summary>iPhone: Shortcuts</summary><p class="note" style="margin:6px 0">iPhone does not let apps read bank notifications, so this asks you for the amount right after you close your bank app.</p><ol style="padding-left:18px;margin:6px 0">' +
+   '<li>Shortcuts → Automation → + → <b>App</b> → choose your bank app → <b>Is Closed</b> → <b>Run Immediately</b>.</li>' +
+   '<li>Add <b>Ask for Input</b>: Number, prompt "Paid how much? (blank to skip)".</li><li>Add <b>If</b> Provided Input <b>has any value</b>.</li>' +
+   '<li>Inside it add <b>Get Contents of URL</b> with the link below, and tap at the end to insert <b>Provided Input</b> after <code>amt=</code>.</li></ol>' + code(url + '&src=iPhone&amt=') +
+   '<p class="note">Apple Pay cards: use the <b>Transaction</b> automation instead and put Amount and Merchant in the link as <code>&amt=</code> and <code>&to=</code>.</p></details>'
+  : '<button type="button" class="btn" id="newPayKey" style="width:100%">Turn on payment alerts</button>'),
+  onSubmit: () => {} });
+ const pt = $('#payTest'); if (pt) pt.onclick = () => { pt.disabled = true; fetch(url + '&src=Test&amt=1&to=' + encodeURIComponent('Test payment')).then(r => r.text()).then(t => toast(t === 'ok' ? 'Test sent. A notification should appear in a few seconds, and it is under Payments to log.' : 'Rumah said: ' + t), () => toast('Could not reach Rumah. Check your connection.')).finally(() => { pt.disabled = false; }); };
+ const pl = $('#payLast'); if (pl) { const show = l => { pl.innerHTML = l && l.at ? 'Last alert '+esc(ago(l.at))+': <b>'+esc(l.res)+'</b>'+(l.t ? '<br><span class="m">“'+esc(l.t)+'”</span>' : '') : 'No alert has arrived yet. Make a small payment, or open your link with &amt=1&to=Test added.'; };
+  if (fs) FB.getDoc(D('paykeys', k)).then(s => show((s.data()||{}).last)).catch(() => { pl.textContent = 'Could not check the last alert.'; }); else show(null); }
+ const nb = $('#newPayKey'); if (nb) nb.onclick = async () => { await makePayKey(); closeSheet(); setTimeout(payAlertsForm, 60); toast('Your payment link is ready'); };
+ document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied'), () => toast('Could not copy. Press and hold to select it.')); }); }
+/* ---------- grocery prices ---------- */
+// Each item keeps buys [{d, price, n, unit, shop, by}]: what was paid in total for n units. Used for price ranges and estimates.
+const med = a => { const v = a.slice().sort((x, y) => x - y), m = v.length >> 1; return v.length ? (v.length % 2 ? v[m] : (v[m-1] + v[m]) / 2) : 0; };
+const parseQty = q => { const m = String(q || '').trim().match(/^(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)?/); return m ? {n: Number(m[1].replace(',', '.')), unit: (m[2] || '').toLowerCase()} : null; };
+function priceInfo(g){ const b = (g.buys || []).filter(x => x.price > 0).slice(-12); if (!b.length) return null;
+ const tot = b.map(x => x.price), unit = b.filter(x => x.n > 0).map(x => ({u: x.price / x.n, unit: (x.unit || '').toLowerCase()}));
+ const last = b[b.length - 1], q = parseQty(g.qty); let est = med(tot);
+ if (q && q.n) { const same = unit.filter(x => x.unit === q.unit); if (same.length) est = med(same.map(x => x.u)) * q.n; }
+ const shops = {}; b.forEach(x => { if (x.shop && x.n > 0) (shops[x.shop] = shops[x.shop] || []).push(x.price / x.n); });
+ const best = Object.entries(shops).map(([k, v]) => [k, med(v)]).sort((a, c) => a[1] - c[1])[0];
+ return {est, lo: Math.min(...tot), hi: Math.max(...tot), last, count: b.length, best: Object.keys(shops).length > 1 ? best[0] : ''}; }
+const rmE = v => 'RM ' + (v >= 100 ? Math.round(v).toLocaleString('en-MY') : v.toFixed(2).replace(/\.00$/, ''));
+function boughtForm(g){ const pi = priceInfo(g), last = (g.buys || []).slice(-1)[0] || {}, q = parseQty(g.qty) || {};
+ openSheet({title: 'Bought ' + g.name, submit: 'Save', body:
+  (pi ? '<p class="note">Usually '+rmE(pi.lo)+(pi.hi > pi.lo ? ' to '+rmE(pi.hi) : '')+'. Last time '+rmE(pi.last.price)+(pi.last.n ? ' for '+pi.last.n+' '+esc(pi.last.unit||'') : '')+(pi.last.shop ? ' at '+esc(pi.last.shop) : '')+'.</p>' : '<p class="note">Add what you paid. After a few buys the app shows the usual price and estimates your list.</p>') +
+  '<div class="two"><div>'+field('Paid (RM, total)', inp('price', '', 'inputmode="decimal" placeholder="'+(pi ? pi.est.toFixed(2) : '0.00')+'" autofocus'))+'</div><div>'+field('Shop (optional)', inp('shop', last.shop || '', 'placeholder="e.g. Lotus\'s, Mydin" list="shopList" autocomplete="off"'))+'</div></div>' +
+  '<datalist id="shopList">'+[...new Set(S.groceries.flatMap(x => (x.buys || []).map(b => b.shop)).filter(Boolean))].map(v => '<option value="'+esc(v)+'">').join('')+'</datalist>' +
+  '<div class="two"><div>'+field('Amount', inp('n', q.n || last.n || '', 'inputmode="decimal" placeholder="e.g. 2"'))+'</div><div>'+field('Unit', inp('unit', q.unit || last.unit || '', 'placeholder="e.g. kg, pack, biji, L"'))+'</div></div>' +
+  '<button type="button" class="btn ghost" id="skipPrice" style="width:100%;margin-top:6px">Bought, skip the price</button>',
+  onSubmit: f => { const price = num(f.price.value); const prev = strip(g); const d = {st: 'ok', askTo: ''}; if (price) d.buys = [...(g.buys || []), {d: today(), price, n: num(f.n.value), unit: f.unit.value.trim().toLowerCase(), shop: f.shop.value.trim(), by: meId() || ''}].slice(-40);
+   api.upd('groceries', g.id, d); toast('Bought ' + g.name + (price ? ', ' + rmE(price) + ' saved' : ''), () => api.set('groceries', g.id, prev)); } });
+ $('#skipPrice').onclick = () => { const prev = strip(g); closeSheet(); api.upd('groceries', g.id, {st: 'ok', askTo: ''}); toast('Bought ' + g.name, () => api.set('groceries', g.id, prev)); }; }
+function vGroceries(){ const need = S.groceries.filter(g => g.st !== 'ok'), have = S.groceries.filter(g => g.st === 'ok');
+ let h = '<form class="qa" id="gAdd"><input id="gName" placeholder="Add an item, e.g. telur" autocomplete="off" aria-label="Item"><select id="gAisle" aria-label="Aisle">'+AISLES.map(a => opt(a,a,ui.aisle||'Other')).join('')+'</select><button class="btn">Add</button></form>';
+ const ests = need.map(priceInfo).filter(Boolean), estT = sum(ests, x => x.est);
+ h += '<div class="card"><h3>To buy <span style="display:flex;gap:14px"><span class="m">'+need.length+(ests.length ? ' · about '+rmE(estT)+(ests.length < need.length ? ' for '+ests.length+' priced' : '') : '')+'</span>'+(need.length ? '<button class="link" data-act="tolongbuy">Minta tolong</button><button class="link" data-act="copylist">Copy list</button>' : '')+'</span></h3>';
+ if (!need.length) h += '<div class="m" style="color:var(--muted)">All stocked up. Add items above, or tap anything under "At home" when it runs out.</div>';
+ AISLES.forEach(a => { const it = need.filter(g => (g.aisle||'Other') === a); if (!it.length) return; h += '<div class="m" style="color:var(--muted);font-weight:700;margin-top:10px">'+esc(a)+'</div>' + it.map(g => { const pi = priceInfo(g); return '<div class="row"><button class="chk" data-bought="'+esc(g.id)+'" aria-label="Bought">'+CHECK+'</button><div class="main" data-edit-g="'+esc(g.id)+'"><div class="t">'+esc(g.name)+'</div>'+(g.qty || pi || g.askTo ? '<div class="m">'+[g.qty ? esc(g.qty) : '', pi && pi.hi > pi.lo ? 'usually '+rmE(pi.lo)+'–'+rmE(pi.hi) : '', pi && pi.best ? 'cheapest at '+esc(pi.best) : '', g.askTo ? '🙏 '+esc(g.askTo === meId() ? 'you' : mName(g.askTo))+' to buy' : ''].filter(Boolean).join(' · ')+'</div>' : '')+'</div><div style="text-align:right">'+(pi ? '<div class="amt">~'+rmE(pi.est)+'</div>' : '')+(g.st === 'low' ? '<span class="tag soon">Running low</span>' : '')+'</div></div>'; }).join(''); });
+ h += '</div>';
+ h += '<details class="card"'+(need.length ? '' : ' open')+'><summary>At home ('+have.length+')</summary><p class="note">Tap an item when it runs out to put it back on the list.</p><div style="margin-top:8px">'+have.map(g => '<button class="chip" data-need="'+esc(g.id)+'" style="margin:0 6px 8px 0">'+esc(g.name)+'</button>').join('')+'</div></details>';
+ const priced = S.groceries.filter(g => (g.buys || []).some(b => b.price > 0)).sort((a, b) => a.name.localeCompare(b.name));
+ h += '<details class="card"><summary>Price book ('+priced.length+')</summary>' + (priced.length ? '<p class="note">From what you logged when ticking items bought. Tap an item for its full history.</p>' + priced.map(g => { const pi = priceInfo(g), l = pi.last; return '<div class="row"><div class="main" data-edit-g="'+esc(g.id)+'"><div class="t">'+esc(g.name)+'</div><div class="m">'+rmE(pi.lo)+(pi.hi > pi.lo ? '–'+rmE(pi.hi) : '')+' · '+pi.count+' buy'+(pi.count === 1 ? '' : 's')+(l.n ? ' · last '+rmE(l.price)+' for '+l.n+' '+esc(l.unit||'') : '')+(pi.best ? ' · cheapest at '+esc(pi.best) : '')+'</div></div><div class="amt">'+rmE(l.price)+'</div></div>'; }).join('') : '<div class="m" style="color:var(--muted)">No prices yet. When you tick an item bought, add what you paid.</div>') + '</details>';
+ return h; }
+
+function vTax(){ const years = [...new Set([new Date().getFullYear(), ...S.tax.map(r => +String(r.date).slice(0,4))])].sort((a,b) => b-a); const y = ui.year || years[0];
+ const rs = S.tax.filter(r => String(r.date).startsWith(y)); const tot = sum(rs, r => r.amt);
+ let h = '<div class="chips">'+years.map(x => '<button class="chip'+(x===y?' on':'')+'" data-year="'+x+'">'+x+'</button>').join('')+'</div>';
+ h += '<div class="stats"><div class="stat"><div class="l">Receipts in '+y+'</div><div class="v">'+rs.length+'</div></div><div class="stat"><div class="l">Total spent</div><div class="v">'+rm(tot)+'</div></div><div class="stat"><div class="l">Claimable, about</div><div class="v">'+rm(sum(RELIEF, r => { const s = sum(rs.filter(x => x.cat === r[0]), x => x.amt); return r[2] ? Math.min(s, r[2]) : (r[0] === 'other' ? 0 : s); }))+'</div></div></div>';
+ if (!S.tax.length) return (driveAvail() && !pickedHere() ? '<div class="banner">Copy receipts to Google Drive automatically. <button class="link" data-act="drivepick">'+(driveCfg().root ? 'Connect on this phone' : 'Choose the folder')+'</button></div>' : '') + h + '<div class="card">'+empty('Your tax folder is empty', 'Snap a photo or upload a PDF of each receipt you can claim: books, gadgets, medical, kindergarten, SSPN, insurance. File them by relief type so e-Filing takes minutes.', 'Add a receipt', 'receipt')+'</div>';
+ const zy = me() ? zakatYear(y) : 0; if (zy) h += '<div class="banner">You paid <b>'+rm2(zy)+'</b> zakat pendapatan in '+y+'. Claim it under Rebat in e-Filing: it cuts your tax ringgit for ringgit (up to the tax you owe). Keep each official receipt here.</div>';
+ const used = RELIEF.filter(r => rs.some(x => x.cat === r[0]));
+ h += '<div class="card"><h3>Relief used in '+y+'</h3>' + (used.length ? used.map(r => { const s = sum(rs.filter(x => x.cat === r[0]), x => x.amt); const p = r[2] ? s/r[2]*100 : 0; return '<div style="padding:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-weight:600">'+esc(r[1])+'</b><span class="amt">'+rm(s)+(r[2] ? ' <span class="m">/ '+rm(r[2])+'</span>' : '')+'</span></div>'+(r[2] ? '<div class="bar"><i class="'+(p>=100?'warn':'')+'" style="width:'+Math.min(100,p).toFixed(1)+'%"></i></div>' : '')+(p > 100 ? '<div class="m" style="color:var(--muted)">Over the cap by '+rm(s-r[2])+'; only '+rm(r[2])+' counts.</div>' : '')+'</div>'; }).join('') : '<div class="m" style="color:var(--muted)">No receipts for '+y+' yet.</div>') + '<p class="note">Caps are approximate, from LHDN\'s YA2025 relief list, and some are shared or per person. Check hasil.gov.my before filing. Keep receipts for 7 years.</p></div>';
+ h += '<div class="card"><h3>Receipts</h3>' + (rs.length ? rs.slice().sort((a,b) => b.date.localeCompare(a.date)).map(r => '<div class="row"><div class="thumb">'+(r.file ? (r.file.thumb ? '<img src="'+esc(r.file.thumb)+'" alt="">' : 'PDF') : 'NO FILE')+'</div><div class="main" data-edit-tax="'+esc(r.id)+'"><div class="t">'+esc(r.merchant || (RMAP[r.cat]||RMAP.other)[1])+'</div><div class="m">'+esc(dShort(r.date))+' · '+esc((RMAP[r.cat]||RMAP.other)[1])+(r.who ? ' · '+esc(mName(r.who)) : '')+'</div></div><div style="text-align:right"><div class="amt">'+rm2(r.amt)+'</div>'+(r.drive ? '<span class="tag ok">Drive</span>' : '')+'</div></div>').join('') : '<div class="m" style="color:var(--muted)">Nothing for '+y+'.</div>') + '</div>';
+ const dr = driveCfg(), pend = pendingDrive().length;
+ if (driveAvail()) { if (!dr.root) h = '<div class="banner">Copy receipts to Google Drive automatically. <button class="link" data-act="drivepick">Choose the folder</button></div>' + h;
+  else if (!pickedHere()) h = '<div class="banner">Connect Google Drive on this phone so your receipts copy to '+esc(dr.name || 'the shared folder')+'. <button class="link" data-act="drivepick">Connect</button></div>' + h;
+  else if (pend) h = '<div class="banner">'+pend+' receipt'+(pend === 1 ? ' is' : 's are')+' not in Google Drive yet. <button class="link" data-act="drivecopy">'+(driveBusy ? 'Copying...' : 'Copy now')+'</button></div>' + h; }
+ if (dr.root && safeUrl(dr.url)) h += '<p class="note">Receipts copy to '+esc(dr.name || 'your Drive folder')+'. <a class="link" href="'+esc(safeUrl(dr.url))+'" target="_blank" rel="noopener">Open the Drive folder</a></p>';
+ return h; }
+
+/* ---------- calendar ---------- */
+const REP = {none:'Does not repeat', weekly:'Every week', monthly:'Every month', yearly:'Every year'};
+const dd = (a,b) => Math.round((pd(b)-pd(a))/864e5);
+function occurs(e, d){ if (!e.date || d < e.date || (e.until && d > e.until)) return false; if (d === e.date) return true;
+ return e.repeat === 'weekly' ? dd(e.date,d) % 7 === 0 : e.repeat === 'monthly' ? d.slice(8) === e.date.slice(8) : e.repeat === 'yearly' ? d.slice(5) === e.date.slice(5) : false; }
+// Birthdays and anniversaries. Feb 29 shows on Feb 28 in other years.
+const yearsOn = (from, d) => { const a = pd(from), b = pd(d); let y = b.getFullYear() - a.getFullYear(); if (b.getMonth() < a.getMonth() || (b.getMonth() === a.getMonth() && b.getDate() < a.getDate())) y--; return y; };
+const leap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const sameDay = (from, d) => { const md = from.slice(5); return d.slice(5) === md || (md === '02-29' && !leap(+d.slice(0,4)) && d.slice(5) === '02-28'); };
+const ageOf = m => m && m.bday && m.bday <= today() ? yearsOn(m.bday, today()) : null;
+const ageTxt = m => { const a = ageOf(m); if (a == null) return ''; if (a >= 2) return a + ' years old'; const mo = Math.max(0, Math.floor(dd(m.bday, today()) / 30.44)); return mo + ' month' + (mo === 1 ? '' : 's') + ' old'; };
+const annTxt = a => { const y = yearsOn(a, today()); return y >= 1 ? 'married ' + y + ' year' + (y === 1 ? '' : 's') : 'married'; };
+function datesOn(d){ const out = [];
+ S.members.forEach(m => { if (m.bday && m.bday < d && sameDay(m.bday, d)) out.push({kind:'bd', m, d, n: yearsOn(m.bday, d)}); });
+ const seen = new Set(); S.members.forEach(m => { if (!m.anniv || m.anniv >= d || !sameDay(m.anniv, d) || seen.has(m.anniv)) return; seen.add(m.anniv); const ms = S.members.filter(x => x.anniv === m.anniv); out.push({kind:'an', ms, d, n: yearsOn(m.anniv, d)}); });
+ return out; }
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th','st','nd','rd'][n % 10] || 'th');
+function dayItems(d){ const k = ym(d);
+ const ev = S.events.filter(e => occurs(e,d)).sort((a,b) => (a.time||'').localeCompare(b.time||'')).map(e => ({kind:'ev', e, d}));
+ return [...datesOn(d), ...ev, ...activeBills(k).filter(b => billDue(b,k) === d).map(b => ({kind:'bill', b, d}))]; }
+function agenda(from, n){ const out = []; for (let i = 0; i < n; i++) out.push(...dayItems(addDays(from,i))); return out; }
+const fmtTime = t => { if (!t) return 'All day'; let [h,m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + (m ? ':' + String(m).padStart(2,'0') : '') + ' ' + ap; };
+const dayShort = d => { const n = diff(d); return n === 0 ? 'Today' : n === 1 ? 'Tmrw' : pd(d).toLocaleDateString('en-MY',{weekday:'short', day:'numeric'}); };
+function agendaRow(x, byTime){ const when = '<div class="when">'+esc(byTime ? (x.kind === 'ev' ? fmtTime(x.e.time) : 'Due') : dayShort(x.d))+'</div>';
+ if (x.kind === 'bd') return '<div class="row">'+when+'<div class="main"><div class="t">🎂 '+esc(x.m.name)+'\'s birthday</div><div class="m">Turns '+x.n+(x.d === today() ? ' today. Selamat hari jadi!' : '')+'</div></div>'+av(x.m.id)+'</div>';
+ if (x.kind === 'an') return '<div class="row">'+when+'<div class="main"><div class="t">💞 '+esc(x.ms.map(m => m.name).join(' & '))+'\'s anniversary</div><div class="m">'+ordinal(x.n)+' anniversary'+(x.d === today() ? '. Happy anniversary!' : '')+'</div></div></div>';
+ if (x.kind === 'bill') { const paid = x.b.paid && x.b.paid[ym(x.d)]; return '<div class="row">'+when+'<div class="main" data-edit-bill="'+esc(x.b.id)+'"><div class="t">Pay '+esc(x.b.name)+'</div><div class="m">'+rm2(x.b.amt)+(x.b.who ? ' · '+esc(mName(x.b.who)) : '')+'</div></div><span class="tag '+(paid?'ok':'soon')+'">'+(paid?'Paid':'Bill')+'</span></div>'; }
+ const e = x.e; return '<div class="row">'+when+'<div class="main" data-edit-ev="'+esc(e.id)+'"><div class="t">'+esc(e.title)+'</div><div class="m">'+(byTime ? '' : esc(fmtTime(e.time))+' · ')+esc(e.who ? mName(e.who) : 'Whole family')+(e.place ? ' · '+esc(e.place) : '')+(e.repeat && e.repeat !== 'none' ? ' · '+esc(REP[e.repeat]) : '')+(e.cost ? ' · '+rm(e.cost)+(e.paidFrom ? ', '+esc(payTxt(e)) : '') : '')+'</div>'+tabungBar(e, e.cost)+'</div>'+(e.who ? av(e.who) : '')+'</div>'; }
+function eventForm(e){ e = e || {date: ui.day || today(), repeat:'none', who:''}; openSheet({item: e, col: 'events', title: e.id ? 'Edit event' : 'New event', submit:'Save', body:
+ field('What', inp('title', e.title, 'required placeholder="e.g. Sara\'s sports day, dentist" autocomplete="off"')) +
+ '<div class="two"><div>'+field('Date', inp('date', e.date, 'type="date"'))+'</div><div>'+field('Time (optional)', inp('time', e.time, 'type="time"'))+'</div></div>' +
+ '<div class="two"><div>'+field('For', '<select name="who">'+memberOpts(e.who,'Whole family')+'</select>')+'</div><div>'+field('Repeats', '<select name="repeat">'+Object.entries(REP).map(([k,v]) => opt(k,v,e.repeat)).join('')+'</select>')+'</div></div>' +
+ field('Where (optional)', inp('place', e.place, 'placeholder="e.g. SK Taman Melati" autocomplete="off"')) +
+ '<div class="two"><div>'+field('Cost (RM, optional)', inp('cost', e.cost, 'inputmode="decimal" placeholder="e.g. 800"'))+'</div><div>'+payerSel(e)+'</div></div>' + tabungSel(e) +
+ field('Notes (optional)', '<textarea name="note" rows="2">'+esc(e.note)+'</textarea>'),
+ onDelete: e.id ? () => { const prev = strip(e); api.del('events', e.id); toast('Event deleted', () => api.set('events', e.id, prev)); } : null,
+ onSubmit: f => { const title = f.title.value.trim(); if (!title) { f.title.focus(); return false; } const d = {title, date: f.date.value || today(), time: f.time.value, who: f.who.value, repeat: f.repeat.value, place: f.place.value.trim(), note: f.note.value.trim(), cost: num(f.cost.value), paidFrom: f.paidFrom.value, goalId: f.goalId.value}; if (d.goalId === 'new') d.goalId = newGoalFor(title, d.cost, d.paidFrom, ym(d.date)); ui.day = d.date; if (e.id) api.upd('events', e.id, d); else api.add('events', {...d, ex:false}); } }); }
+
+function vCal(){ const k = ui.calMonth, sel = ui.day || today(), t = today();
+ const off = (pd(k+'-01').getDay()+6) % 7, weeks = Math.ceil((off + daysIn(k)) / 7), start = addDays(k+'-01', -off);
+ let h = '<div class="mnav"><button data-cm="-1" aria-label="Previous month">‹</button><b>'+esc(mLabel(k))+'</b><button data-cm="1" aria-label="Next month">›</button></div>';
+ h += '<div class="card" style="padding:10px"><div class="cal">' + ['M','T','W','T','F','S','S'].map(x => '<div class="dow">'+x+'</div>').join('');
+ for (let i = 0; i < weeks*7; i++) { const d = addDays(start, i); const it = dayItems(d).slice(0,3);
+  h += '<button class="'+[ym(d) !== k ? 'out' : '', d === t ? 'today' : '', d === sel ? 'sel' : ''].join(' ')+'" data-day="'+d+'" aria-label="'+esc(pd(d).toDateString())+'">'+pd(d).getDate()+'<span class="dots">'+it.map(x => '<i style="background:'+(x.kind === 'bill' ? 'var(--mango)' : x.kind === 'bd' ? esc(x.m.color || 'var(--chili)') : x.kind === 'an' ? 'var(--chili)' : esc((member(x.e.who)||{}).color || 'var(--chili)'))+'"></i>').join('')+'</span></button>'; }
+ h += '</div><div class="legend" style="opacity:1;color:var(--muted);padding:8px 4px 0"><span><b style="background:var(--chili);border-radius:50%"></b>Family</span>'+S.members.map(m => '<span><b style="background:'+esc(m.color)+';border-radius:50%"></b>'+esc(m.name)+'</span>').join('')+'<span><b style="background:var(--mango);border-radius:50%"></b>Bill due</span></div></div>';
+ const items = dayItems(sel);
+ h += '<div class="card"><h3>'+esc(pd(sel).toLocaleDateString('en-MY',{weekday:'long', day:'numeric', month:'long'}))+' <button class="link" data-act="event">Add event</button></h3>' + (items.length ? items.map(x => agendaRow(x, true)).join('') : '<div class="m" style="color:var(--muted)">Nothing planned.</div>') + '</div>';
+ const up = agenda(t, 14);
+ h += '<div class="card"><h3>Next 2 weeks <span class="m">'+up.length+'</span></h3>' + (up.length ? up.map(x => agendaRow(x)).join('') : '<div class="m" style="color:var(--muted)">Add school events, appointments, birthdays and kenduri. Bills show up here on their due dates.</div>') + '</div>';
+ return h; }
+
+/* ---------- meals ---------- */
+const findDish = n => { const l = String(n).toLowerCase(); const own = S.dishes.find(x => (x.name||'').toLowerCase() === l); if (own) return {name: own.name, ing: own.ing || ''}; const s = STARTER.find(x => x[0].toLowerCase() === l); return s ? {name: s[0], ing: s[2]} : null; };
+function dishList(k){ const seen = new Set(), out = []; [...S.dishes.filter(x => !x.t || x.t === 'any' || x.t.includes(k)).map(x => x.name), ...STARTER.filter(x => x[1].includes(k)).map(x => x[0])].forEach(n => { const l = (n||'').toLowerCase(); if (l && !seen.has(l)) { seen.add(l); out.push(n); } }); return out; }
+const weekStart = () => addDays(addDays(today(), -((pd(today()).getDay()+6) % 7)), ui.week*7);
+function setMeal(d, k, v){ const cur = S.meals.find(m => m.id === d); const doc = cur ? strip(cur) : {}; if (v) doc[k] = v; else delete doc[k]; delete doc.ex; return api.set('meals', d, doc); }
+function mealForm(d, k){ const cur = (S.meals.find(m => m.id === d) || {})[k] || ''; ui.mealCtx = [d,k];
+ openSheet({title: MEALS.find(m => m[0] === k)[1] + ', ' + pd(d).toLocaleDateString('en-MY',{weekday:'long', day:'numeric', month:'short'}), submit:'Save', body:
+ field('Dish', inp('dish', cur, 'placeholder="Type a dish, or tap an idea below" autocomplete="off"')) + '<label>Ideas <span class="m" style="font-weight:500">tap to choose</span></label><div>' + dishList(k).map(n => '<button type="button" class="dish'+(n === cur ? ' on' : '')+'" data-pick="'+esc(n)+'">'+esc(n)+'</button>').join('') + '</div>' + (cur ? '<button type="button" class="link" data-pick="" style="color:var(--chili);margin-top:6px">Clear this meal</button>' : ''),
+ onSubmit: f => { setMeal(d, k, f.dish.value.trim()); } }); }
+function vMeals(){ const mon = weekStart(), t = today(); const end = addDays(mon, 6);
+ let h = '<div class="mnav"><button data-wk="-1" aria-label="Previous week">‹</button><b>'+(ui.week === 0 ? 'This week' : ui.week === 1 ? 'Next week' : esc(dShort(mon)+' to '+dShort(end)))+'</b><button data-wk="1" aria-label="Next week">›</button></div>';
+ h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn" data-act="fillmeals">Fill empty with ideas</button><button class="btn ghost" data-act="mealgroc">Add ingredients to groceries</button><button class="btn ghost" data-act="dishes">My dishes</button></div>';
+ for (let i = 0; i < 7; i++) { const d = addDays(mon, i); const m = S.meals.find(x => x.id === d) || {};
+  h += '<div class="day'+(d === t ? ' istoday' : '')+'"><h4><span>'+esc(pd(d).toLocaleDateString('en-MY',{weekday:'long'}))+'</span><span class="m" style="color:var(--muted);font-weight:600">'+(d === t ? 'Today · ' : '')+esc(dShort(d))+'</span></h4>' + MEALS.map(([k,l]) => '<button class="slot" data-meal="'+d+'|'+k+'"><span class="k">'+l+'</span><span class="v'+(m[k] ? '' : ' none')+'">'+esc(m[k] || 'Add')+'</span></button>').join('') + '</div>'; }
+ return h; }
+async function fillMeals(){ const mon = weekStart(); const prev = {}; const used = new Set(); let n = 0;
+ for (let i = 0; i < 7; i++) MEALS.forEach(([k]) => { const v = (S.meals.find(x => x.id === addDays(mon,i)) || {})[k]; if (v) used.add(v); });
+ for (let i = 0; i < 7; i++) { const d = addDays(mon, i); const cur = S.meals.find(x => x.id === d); prev[d] = cur ? strip(cur) : null; const doc = cur ? strip(cur) : {}; let changed = false;
+  MEALS.forEach(([k]) => { if (doc[k]) return; const pool = dishList(k); let c = pool.filter(p => !used.has(p)); if (!c.length) c = pool; const pick = c[Math.floor(Math.random()*c.length)]; if (pick) { doc[k] = pick; used.add(pick); changed = true; n++; } });
+  if (changed) await api.set('meals', d, doc); }
+ toast(n ? 'Filled ' + n + ' meals with ideas' : 'Every meal this week is already planned', n ? () => Object.entries(prev).forEach(([d,v]) => v ? api.set('meals', d, v) : api.del('meals', d)) : null); }
+async function mealGroceries(){ const mon = weekStart(); const want = new Map(); let unknown = 0;
+ for (let i = 0; i < 7; i++) { const m = S.meals.find(x => x.id === addDays(mon,i)) || {}; MEALS.forEach(([k]) => { if (!m[k]) return; const dsh = findDish(m[k]); if (!dsh || !dsh.ing) { unknown++; return; } dsh.ing.split(',').map(s => s.trim()).filter(Boolean).forEach(s => want.set(s.toLowerCase(), s)); }); }
+ let added = 0, home = 0;
+ for (const [l, n] of want) { const g = S.groceries.find(x => (x.name||'').toLowerCase() === l); if (g) { if (g.st === 'ok') home++; continue; } await api.add('groceries', {name: n, aisle: aisleFor(n), st:'need', qty:'', ex:false}); added++; }
+ toast(!want.size ? 'Plan some meals first' : 'Added ' + added + ' item' + (added === 1 ? '' : 's') + (home ? ', ' + home + ' already at home' : '') + (unknown ? '. ' + unknown + ' meals have no ingredient list.' : '')); }
+function dishesForm(){ openSheet({title:'My dishes', submit:'Save', body:
+ '<p class="note">Your own dishes come first in the ideas. Add ingredients so the week\'s shopping can be filled in for you.</p>' +
+ (S.dishes.length ? S.dishes.map(x => '<div class="row"><div class="main"><div class="t">'+esc(x.name)+'</div><div class="m">'+esc(x.t === 'b' ? 'Breakfast' : x.t === 'ld' ? 'Lunch & dinner' : 'Any meal')+(x.ing ? ' · '+esc(x.ing) : '')+'</div></div><button type="button" class="link" data-rmdish="'+esc(x.id)+'" style="color:var(--chili)">Remove</button></div>').join('') : '') +
+ field('Dish name', inp('dname','','placeholder="e.g. Mee kari Ibu" autocomplete="off"')) + field('Usually for', '<select name="dt">'+opt('any','Any meal','any')+opt('b','Breakfast')+opt('ld','Lunch & dinner')+'</select>') +
+ field('Ingredients (comma separated)', inp('ding','','placeholder="e.g. mee kuning, ayam, santan, taugeh"')),
+ onSubmit: f => { const n = f.dname.value.trim(); if (!n) return; api.add('dishes', {name:n, t:f.dt.value, ing:f.ding.value.trim(), ex:false}); toast('Added ' + n); } });
+ document.querySelectorAll('[data-rmdish]').forEach(b => b.onclick = () => { if (b.dataset.arm) { api.del('dishes', b.dataset.rmdish); setTimeout(dishesForm, 60); } else { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; } }); }
+/* ---------- lists: checklists and notes to remember ---------- */
+const LIST_TPL = [
+ ['Checklist', 'check', ''],
+ ['Note to remember', 'note', ''],
+ ['Balik kampung packing', 'check', 'Baju 3 hari|Telekung & sejadah|Ubat-ubatan|Charger & powerbank|Kad pengenalan|Duit tunai & Touch \'n Go|Buah tangan untuk mak|Lampin & susu budak|Mainan budak|Tutup suis & kunci pintu|Siram pokok sebelum gerak'],
+ ['Raya preparation', 'check', 'Beli baju raya|Tempah kuih|Duit raya (tukar duit baru)|Kad ucapan|Kemas & cat rumah|Langsir baru|Ketupat & rendang|Jadual beraya rumah saudara'],
+ ['New school term', 'check', 'Yuran PIBG|Buku teks & buku latihan|Kasut & stokin sekolah|Uniform|Beg sekolah|Alat tulis|Botol air & bekas makanan|Label nama'],
+ ['Hospital bag', 'check', 'IC & kad klinik|Buku pink|Baju ibu 3 pasang|Tuala & toiletries|Baju bayi & bedung|Lampin newborn|Charger|Kain batik & stokin']];
+const listDone = l => (l.items || []).filter(i => i.done).length;
+function listCard(l){ const items = l.items || []; const n = listDone(l);
+ let h = '<div class="card list"><h3><span>'+esc(l.title)+(l.date ? ' <span class="m">· '+esc(dShort(l.date))+'</span>' : '')+'</span><button class="link" data-edit-list="'+esc(l.id)+'">Edit</button></h3>';
+ if (l.kind === 'note') return h + '<div class="notebody">'+esc(l.note || '').replace(/\n/g,'<br>')+'</div>'+(l.by && member(l.by) ? '<p class="note">From '+esc(mName(l.by))+'</p>' : '')+'</div>';
+ if (items.length) h += '<div class="bar" style="margin:-4px 0 8px"><i style="width:'+(n/items.length*100).toFixed(1)+'%"></i></div><div class="m" style="color:var(--muted);margin-bottom:4px">'+n+' of '+items.length+' done'+(n ? ' · <button class="link" data-lreset="'+esc(l.id)+'">Untick all</button>' : '')+'</div>';
+ h += items.map((it, i) => '<button class="litem'+(it.done ? ' on' : '')+'" data-litem="'+esc(l.id)+'|'+i+'"><span class="lbox">'+(it.done ? CHECK : '')+'</span><span>'+esc(it.t)+'</span></button>').join('');
+ return h + '<form class="ladd" data-ladd="'+esc(l.id)+'"><input name="t" placeholder="Add an item" autocomplete="off" aria-label="Add an item to '+esc(l.title)+'"><button class="btn ghost">Add</button></form></div>'; }
+function vLists(){ const ls = S.lists.slice().sort((a,b) => (b.pin?1:0)-(a.pin?1:0) || String(b.at||'').localeCompare(String(a.at||'')));
+ let h = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn" data-act="newlist">New list or note</button></div>';
+ return h + (ls.length ? ls.map(listCard).join('') : '<div class="card">'+empty('Nothing to remember yet', 'Make a checklist for packing, Raya or the new school term, or jot a note like the plumber\'s number or the Wi-Fi password.', 'New list or note', 'newlist')+'</div>'); }
+function listForm(l){ const isNew = !l; l = l || {kind:'check', items:[]};
+ openSheet({item: l, col: 'lists', title: isNew ? 'New list or note' : 'Edit ' + (l.kind === 'note' ? 'note' : 'list'), submit:'Save', body:
+ (isNew ? '<label>Start from</label><div>'+LIST_TPL.map((t,i) => '<button type="button" class="dish'+(i===0?' on':'')+'" data-tpl="'+i+'">'+esc(t[0])+'</button>').join('')+'</div><input type="hidden" name="tpl" value="0">' : '') +
+ field('Title', inp('title', l.title, 'placeholder="e.g. Balik kampung packing" autocomplete="off"')) +
+ '<div id="noteWrap"'+(l.kind === 'note' ? '' : ' hidden')+'>'+field('Note', '<textarea name="note" rows="5" placeholder="e.g. Plumber Ah Seng 012-345 6789">'+esc(l.note)+'</textarea>')+'</div>' +
+ '<div id="itemsWrap"'+(l.kind === 'note' ? ' hidden' : '')+'>'+field('Items, one per line', '<textarea name="items" rows="6">'+esc((l.items||[]).map(i => i.t).join('\n'))+'</textarea>')+'</div>' +
+ '<div class="two"><div>'+field('For a date (optional)', inp('date', l.date, 'type="date"'))+'</div><div><label class="cb" style="margin-top:38px"><input type="checkbox" name="pin" '+(l.pin?'checked':'')+'> Pin to top</label></div></div>',
+ onDelete: l.id ? () => { const prev = strip(l); api.del('lists', l.id); toast('Deleted', () => api.set('lists', l.id, prev)); } : null,
+ onSubmit: f => { const tpl = isNew ? LIST_TPL[+f.tpl.value] : null; const kind = tpl ? tpl[1] : l.kind; const title = f.title.value.trim() || (tpl && tpl[0] !== 'Checklist' && tpl[0] !== 'Note to remember' ? tpl[0] : kind === 'note' ? 'Note' : 'Checklist');
+  const old = new Map((l.items||[]).map(i => [i.t, i.done])); const items = f.items.value.split('\n').map(s => s.trim()).filter(Boolean).map(t => ({t, done: !!old.get(t)}));
+  const d = {title, kind, note: f.note.value.trim(), items, date: f.date.value, pin: f.pin.checked}; if (l.id) api.upd('lists', l.id, d); else api.add('lists', {...d, by: meId(), at: new Date().toISOString(), ex:false}); } });
+ document.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { const t = LIST_TPL[+b.dataset.tpl]; const f = $('#sheetForm').elements; f.tpl.value = b.dataset.tpl; document.querySelectorAll('[data-tpl]').forEach(x => x.classList.toggle('on', x === b));
+  $('#noteWrap').hidden = t[1] !== 'note'; $('#itemsWrap').hidden = t[1] === 'note'; if (t[2]) f.items.value = t[2].split('|').join('\n'); else if (t[1] === 'check') f.items.value = ''; if (!f.title.value || LIST_TPL.some(x => x[0] === f.title.value)) f.title.value = t[2] ? t[0] : ''; }); }
+function toggleItem(id, i){ const l = byId('lists', id); if (!l) return; const items = (l.items||[]).map((x, j) => j === i ? {...x, done: !x.done} : x); api.upd('lists', id, {items});
+ if (items[i].done && items.every(x => x.done)) toast(l.title + ': all done! Terima kasih.', {icon:'party'}); }
+function vPlan(){ return segBar([['calendar','Calendar'],['meals','Meals'],['lists','Lists']], ui.plan, 'data-plan') + (ui.plan === 'calendar' ? vCal() : ui.plan === 'lists' ? vLists() : vMeals()); }
+
+/* ---------- render ---------- */
+const TITLES = {wishes:['Wishes','Wish list and requests'], home:['Today','Everything for the family, at a glance'], plan:['Plan','Family calendar and meals menu'],chores:['Chores','Who does what, and when'], money:['Money','Budget, commitments and savings'], groceries:['Groceries','What to buy, what is at home'], tax:['Tax folder','Receipts filed by LHDN relief type'], house:['House','Repairs, servicing and future plans']};
+// Number on the app icon: my chores due today, finished chores waiting for my OK, and commitments due or late that I or the pot pay.
+function badgeCount(){ const t = today(), id = meId(); if (!id) return 0; const k = ym(t);
+ const ch = S.chores.filter(c => choreOpen(c) && (c.due||t) <= t && c.who === id).length;
+ if (kidMode()) return ch;
+ const bl = activeBills(k).filter(b => !(b.paid && b.paid[k]) && diff(billDue(b, k)) <= 0 && (fromPot(b) || fromMe(b))).length;
+ return ch + toCheck().length + bl + INBOX.length; }
+function setBadge(){ try { const n = badgeCount(); if (n === setBadge.last) return; setBadge.last = n; if (!('setAppBadge' in navigator)) return; (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch(e) {} }
+function render(){ if (!render.rolling) { render.rolling = true; try { rollMissed(); purgeBin(); } finally { render.rolling = false; } }
+ const a = document.activeElement, keep = a && a.id && $('#main').contains(a) ? {id: a.id, v: a.value, s: a.selectionStart} : null;
+ const s = settings();
+ let top = kidMode() ? '<div class="toprow"><div class="hname">'+esc(s.name || 'Our home')+'</div><div style="display:flex;gap:8px"><button class="gear themeb" data-act="theme" aria-label="Theme">'+THEME_ICON[themePref()]+'</button><button class="gear" data-act="kidexit">🔒 Exit</button></div></div>' : '<div class="toprow"><div class="hname">'+esc(s.name || 'Our home')+'</div><div style="display:flex;gap:8px"><button class="gear themeb" data-act="money-eye" aria-pressed="'+hideMoney+'" aria-label="'+(hideMoney ? 'Show amounts' : 'Hide amounts')+'" title="'+(hideMoney ? 'Show amounts' : 'Hide amounts')+'">'+(hideMoney ? EYE_OFF : EYE)+'</button><button class="gear themeb" data-act="theme" aria-label="Theme: '+themeName()+'. Tap to change" title="'+themeName()+'">'+THEME_ICON[themePref()]+'</button><button class="gear" data-act="settings">Household</button></div></div>';
+ top += kidMode() && ui.tab === 'home' ? '<h1 class="tabtitle">Hi '+esc(mName(kidId))+'!</h1><div class="sub">Your chores, points and wishes</div>' : ui.tab === 'money' ? moneyHeader(ui.month || ym(today())) : '<h1 class="tabtitle">'+TITLES[ui.tab][0]+'</h1><div class="sub">'+TITLES[ui.tab][1]+'</div>';
+ $('#top').innerHTML = top; document.body.classList.toggle('kid', kidMode());
+ let body = '';
+ document.body.toggleAttribute('data-gate', mode !== 'db' && mode !== 'local');
+ if (mode === 'loading') body = '<div class="empty"><b>Opening your household...</b></div>';
+ else if (mode === 'config') body = '<div class="card">'+empty('Almost ready', 'This copy of the app has no Google settings yet. Fill in config.js (see README). <a class="link" href="?demo">Try the demo</a>')+'</div>';
+ else if (mode === 'setup') body = liteSetup();
+ else if (mode === 'signin') body = '<div class="card" style="margin-top:8px">'+empty('Welcome to Rumah Kita', 'Chores, money, plans and groceries for your family. Everything is saved in your own Google Drive and shared only with your husband or wife.', 'Sign in with Google', 'signin')+'</div><p class="note" style="text-align:center"><a class="link" href="?demo">Look around the demo first</a></p>';
+ else if (mode === 'denied') body = '<div class="card">'+empty('This account is not on the family list', esc(user && user.email)+' can\'t open this household. Sign in with your family Google account instead.', 'Use another account', 'signout')+'</div>';
+ else { if (mode === 'local' && DEMO) body += '<div class="banner">Demo mode: changes are kept in this browser only.</div>'; if (LITE && mode === 'local' && (needTap || (sync.err && sync.err !== 'offline'))) body += '<div class="banner">'+(needTap ? 'Tap to sync with your family\'s Google Drive.' : esc(liteErr({code: sync.err})))+' <button class="link" data-act="litesync">Sync now</button></div>'; if ((mode === 'db' || (LITE && mode === 'local')) && user && !meId() && S.members.length) body += '<div class="banner"><b>Which one are you?</b> Tap your name so the app knows it is you. '+S.members.filter(m => !m.email && m.role !== 'Child').map(m => '<button class="chip" data-iam="'+esc(m.id)+'" style="margin:6px 6px 0 0">'+esc(m.name)+'</button>').join('')+'<button class="chip" data-act="addme" style="margin:6px 0 0">I am not listed, add me</button></div>';
+  if (slow && !loaded && mode === 'db') body += '<div class="banner">Offline: showing what is saved on this phone. Changes will sync when you are back online.</div>';
+  body += (({kidhome:vKidHome, home:vHome, chores:vChores, money:vMoney, plan:vPlan, groceries:vGroceries, tax:vTax, house:vHouse, wishes:vWishes})[ui.tab === 'home' && kidMode() ? 'kidhome' : ui.tab] || vHome)(); }
+ $('#main').innerHTML = body;
+ document.querySelectorAll('nav.tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === ui.tab));
+ { const mb = $('#moreBtn'), extra = ['groceries','house','tax'].includes(ui.tab); if (mb) { mb.classList.toggle('on', extra); mb.querySelector('span').textContent = extra ? TITLES[ui.tab][0].replace('Tax folder','Tax') : 'More'; } }
+ const fresh = meId() ? S.chores.filter(c => c.newFor === meId()) : []; const ct = document.querySelector('nav.tabs a[data-t=chores]'); if (ct) ct.classList.toggle('dot', fresh.length > 0);
+ if (fresh.length && (mode === 'db' || mode === 'local')) announce(fresh);
+ if (mode === 'db' || mode === 'local') { announceNafkah(); announceNotes(); noteSeen(); const hn = document.querySelector('nav.tabs a[data-t=home]'); if (hn) hn.classList.toggle('dot', ui.tab !== 'home' && S.notes.some(noteFresh)); }
+ if (mode === 'db' && loaded && !pushDone) registerPush();
+ if (mode === 'db' ? loaded : mode === 'local') setBadge();
+ if (keep) { const el = document.getElementById(keep.id); if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch(e) {} } }
+ const ga = $('#gAdd'); if (ga) ga.onsubmit = e => { e.preventDefault(); const n = $('#gName').value.trim(); if (!n) return; ui.aisle = $('#gAisle').value; const ex = S.groceries.find(g => g.name.toLowerCase() === n.toLowerCase()); if (ex) api.upd('groceries', ex.id, {st:'need'}); else api.add('groceries', {name: n, aisle: ui.aisle, st:'need', qty:'', ex:false}); $('#gName').value = ''; $('#gName').focus(); };
+}
+let slow = false;
+
+/* ---------- events ---------- */
+const byId = (c, id) => S[c].find(x => x.id === id);
+document.addEventListener('click', e => { const t = e.target.closest('button,[data-edit-pk],[data-edit-extra],[data-edit-list],[data-edit-chore],[data-edit-reward],[data-edit-wish],[data-edit-house],[data-edit-bill],[data-edit-spend],[data-edit-g],[data-edit-tax],[data-edit-ev],a[data-money],a[data-plan],a[data-chore-seg]'); if (!t) return; const d = t.dataset;
+ if (d.act) { e.preventDefault(); ({tolong: () => tolongForm(), tolongbuy: () => tolongForm(null, 'buy'), payalerts: payAlertsForm, kidexit: exitKidForm, kidpin: () => { closeSheet(); setTimeout(() => pinForm(), 50); }, wish: () => wishForm(), bin: () => { closeSheet(); setTimeout(binForm, 50); }, addme: addMeForm, extra: () => extraForm(), 'money-eye': toggleMoney, note: () => noteForm(), theme: cycleTheme, settings: settingsForm, chore: () => choreForm(), reward: () => rewardForm(), house: () => houseForm(), cats: catsForm, bill: () => billForm(), goal: () => goalForm(), receipt: () => receiptForm(), examples: loadExamples, copylist: copyList, signin: signIn, litesync: () => liteSync(true), litestart: liteStart, litejoin: liteJoin, litefresh: () => { lsPut('rk:join', null); render(); }, invite: () => { closeSheet(); setTimeout(inviteForm, 60); }, notify: askNotify, drivepick: () => { closeSheet(); chooseDriveFolder(); }, drivecopy: () => copyPending(true), signout: () => { closeSheet(); signOut(); }, event: () => eventForm(), fillmeals: fillMeals, newlist: () => listForm(), mealgroc: mealGroceries, dishes: dishesForm})[d.act]?.(); return; }
+ if (d.give) return giveForm(d.give);
+ if (d.spent) return spentForm(d.spent);
+ if (d.repay) { const l = S.pocket.find(x => x.id === d.repay); if (l) repayForm(l); return; }
+ if (d.editPk) { const x = S.pocket.find(y => y.id === d.editPk); if (!x) return; if (x.kind === 'spent') return spentForm(x.to, x); if (x.kind === 'repay') { const l = S.pocket.find(y => y.id === x.loan); return l ? repayForm(l, x) : null; } return giveForm(x.to, x); }
+ if (d.zpaid) { const zp = {...(myMoney.zakatPaid||{})}; const was = !!zp[d.zpaid]; if (was) delete zp[d.zpaid]; else zp[d.zpaid] = {d: today(), amt: zakatCalc().amt}; saveMyMoney({zakatPaid: zp}); const st = {...(me().zakatPaid||{})}; if (was) delete st[d.zpaid]; else st[d.zpaid] = true; api.upd('members', me().id, {zakatPaid: st}); if (!was) toast('Zakat for ' + mLabel(d.zpaid) + ' paid. Keep the receipt for the LHDN rebate.', {icon:'heart'}); render(); return; }
+ if (d.nafpaid) { const m = member(d.nafpaid); if (m) { const np = {...(m.nafkahPaid||{})}; const was = !!np[d.k]; if (was) delete np[d.k]; else np[d.k] = today(); api.upd('members', m.id, {nafkahPaid: np}); if (!was) toast('Nafkah for ' + mLabel(d.k) + ' paid to ' + mName(m.nafkahTo) + '. Semoga berkat.', {icon:'heart'}); } return; }
+ if (d.chipdone) { const m = member(d.chipdone); if (m) { const cp = {...(m.chipPaid||{})}; const was = !!cp[d.k]; if (was) delete cp[d.k]; else cp[d.k] = today(); api.upd('members', m.id, {chipPaid: cp}); if (!was) toast('Terima kasih, ' + m.name + '! Chip-in for ' + mLabel(d.k) + ' transferred', {icon:'heart'}); } return; }
+ if (d.editExtra) { const x = S.extras.find(y => y.id === d.editExtra); if (x) extraForm(x); return; }
+ if (d.nheart) { const n = S.notes.find(x => x.id === d.nheart); if (n && meId()) { const h = n.hearts || []; api.upd('notes', n.id, {hearts: h.includes(meId()) ? h.filter(x => x !== meId()) : [...h, meId()]}); } return; }
+ if (d.nreply) { const n = S.notes.find(x => x.id === d.nreply); return noteForm(n && n.from !== meId() ? n.from : (n && n.to) || ''); }
+ if (d.ndone) { const n = S.notes.find(x => x.id === d.ndone); if (n) { const prev = strip(n); api.del('notes', n.id); toast('Note cleared', () => api.set('notes', n.id, prev)); } return; }
+ if (d.themeset) { setTheme(d.themeset); document.querySelectorAll('[data-themeset]').forEach(b => b.classList.toggle('on', b.dataset.themeset === d.themeset)); return; }
+ if (d.view) { ui.view = d.view; return render(); }
+ if (d.scope) { ui.scope = d.scope; return render(); }
+ if (d.iam) { api.upd('members', d.iam, {email: user.email.toLowerCase(), ex: false}); return toast('Hi ' + mName(d.iam) + '! The app will remember you.', {icon:'heart'}); }
+ if (d.money) { ui.money = d.money; if (t.tagName !== 'A') render(); return; }
+ if (d.editList) return listForm(byId('lists', d.editList));
+ if (d.litem) { const [lid, li] = d.litem.split('|'); return toggleItem(lid, +li); }
+ if (d.lreset) { const l = byId('lists', d.lreset); return api.upd('lists', l.id, {items: (l.items||[]).map(x => ({...x, done:false}))}); }
+ if (d.plan) { ui.plan = d.plan; if (t.tagName !== 'A') render(); return; }
+ if (d.pick !== undefined && ui.mealCtx) { setMeal(ui.mealCtx[0], ui.mealCtx[1], d.pick); closeSheet(); return; }
+ if (d.meal) { const [md, mk] = d.meal.split('|'); return mealForm(md, mk); }
+ if (d.editEv) return eventForm(byId('events', d.editEv));
+ if (d.day) { ui.day = d.day; if (ym(d.day) !== ui.calMonth) ui.calMonth = ym(d.day); return render(); }
+ if (d.cm) { ui.calMonth = addMonths(ui.calMonth, +d.cm); return render(); }
+ if (d.wk) { ui.week += +d.wk; return render(); }
+ if (d.balance) return balanceForm(d.balance);
+ if (d.kid) return enterKid(d.kid);
+ if (d.kq) { closeSheet(); return ({wish: () => wishForm(), chore: () => choreForm(), note: () => noteForm()})[d.kq](); }
+ if (d.wishOk || d.wishNo || d.wishGot || d.wishReward || d.wishPocket) { const w = byId('wishes', d.wishOk || d.wishNo || d.wishGot || d.wishReward || d.wishPocket); if (!w) return; const prev = strip(w), undo = () => api.set('wishes', w.id, prev);
+  if (d.wishOk) { api.upd('wishes', w.id, {status: 'ok', okBy: meId() || '', okAt: today()}); return toast('Approved ' + w.title + ' for ' + mName(w.by) + '.', {icon: 'heart', undo, action: w.kind === 'packet' ? {label: 'Put in pocket', fn: () => giveForm(w.by, {kind: 'gift', from: meId() || 'home', to: w.by, date: today(), amt: w.price || '', note: w.title})} : null}); }
+  if (d.wishNo) { api.upd('wishes', w.id, {status: 'no'}); return toast('Marked not now. Tap the wish to add a reason.', {icon: 'info', undo}); }
+  if (d.wishGot) { api.upd('wishes', w.id, {status: 'got', gotAt: today()}); return toast('Yay! ' + w.title + ' is done.', {icon: 'party', undo}); }
+  if (d.wishPocket) return giveForm(w.by, {kind: 'gift', from: meId() || 'home', to: w.by, date: today(), amt: w.price || '', note: w.title});
+  return rewardForm({title: w.title, cost: Math.max(5, Math.round((Number(w.price) || 20) / 2)), note: 'Wish from ' + mName(w.by), forWho: w.by}, id => api.upd('wishes', w.id, {status: 'reward', rewardId: id})); }
+ if (d.editWish) return wishForm(byId('wishes', d.editWish));
+ if (d.approve || d.reject) { const c = byId('chores', d.approve || d.reject), i = Number(d.i); if (!c) return; const e = (c.done||[])[i]; if (!e) return; const prev = strip(c); const done = [...c.done];
+  if (d.approve) { done[i] = {...e, pending: false, okBy: meId() || '', okAt: today()}; api.upd('chores', c.id, {done}); return toast('Approved. ' + mName(e.by) + ' gets ' + ptsTxt(ePts(done[i], c)) + '. Well done!', {icon: 'party', undo: () => api.set('chores', c.id, prev)}); }
+  done.splice(i, 1); const u = {done}; if (c.freq === 'once') u.doneAt = null; else if (e.due && (!c.due || e.due < c.due)) u.due = e.due < today() ? today() : e.due; api.upd('chores', c.id, u); return toast('Sent back to ' + mName(e.by) + '. It is on their list again.', {icon: 'info', undo: () => api.set('chores', c.id, prev)}); }
+ if (d.proof) { const c = byId('chores', d.proof), e = c && (c.done||[])[Number(d.i)]; if (e && e.file) { getFileUrl(e.file).then(u => u && window.open(u, '_blank')).catch(() => toast('Could not open the photo. Go online once so it can download.')); } return; }
+ if (d.restore) { const tr = S.trash.find(x => x.id === d.restore); if (!tr) return; raw.set(tr.col, tr.oid, tr.data); raw.del('trash', tr.id); toast('Restored: ' + binTitle(tr), {icon: 'ok'}); return setTimeout(binForm, 150); }
+ if (d.carry) { const pk = d.pk, v = d.v, nm = mLabel(addMonths(pk, 1)).split(' ')[0];
+  if (d.carry === 'fix') return carryFixForm(v, pk);
+  if (d.carry === 'yes') { const a = leftNow(pk, v); const undo = setCarry(v, pk, {t: 'yes', amt: a}); return toast(rm2(a) + ' carried into ' + nm + '. Terima kasih for checking!', {icon: 'ok', undo}); }
+  const undo = setCarry(v, pk, {t: 'fresh', amt: 0}); return toast(nm + ' starts fresh from zero.', {icon: 'ok', undo}); }
+ if (d.gotoMonth) { closeSheet(); ui.month = d.gotoMonth; location.hash = 'money'; ui.money = 'budget'; return render(); }
+ if (d.houseSeg) { ui.house = d.houseSeg; return render(); }
+ if (d.editHouse) return houseForm(byId('upkeep', d.editHouse));
+ if (d.houseDone) return houseDone(byId('upkeep', d.houseDone));
+ if (d.houseUndo) return api.upd('upkeep', d.houseUndo, {doneAt: null});
+ if (d.svcQuick) { const e = Number(d.e); api.add('upkeep', {kind: 'service', title: d.svcQuick, area: '', budget: Number(d.b), note: '', urg: '', by: '', who: '', every: e, next: addMonthsDate(today(), 0), vendor: '', log: [], addedBy: meId() || '', at: today(), ex: false}); return toast('Added ' + d.svcQuick + '. Tap it to set the real date and price.', {icon: 'ok'}); }
+ if (d.choreSeg) { ui.chore = d.choreSeg; return render(); }
+ if (d.doneRange) { ui.doneRange = d.doneRange; return render(); }
+ if (d.undoDone) { const c = byId('chores', d.undoDone); if (!c) return; const prev = strip(c); const done = (c.done||[]).filter((_, i) => i !== Number(d.i)); const u = {done}; if (c.freq === 'once') u.doneAt = null; api.upd('chores', c.id, u); return toast('Marked not done', {undo: () => api.set('chores', c.id, prev)}); }
+ if (d.editReward) return rewardForm(byId('rewards', d.editReward));
+ if (d.redeem) return redeemForm(byId('rewards', d.redeem));
+ if (d.redGiven) { const r = byId('redeems', d.redGiven); S.wishes.filter(w => w.rewardId && w.rewardId === r.reward && w.by === r.who && w.status === 'reward').forEach(w => api.upd('wishes', w.id, {status: 'got', gotAt: today()})); api.upd('redeems', r.id, {given: true, givenAt: today(), givenBy: meId() || ''}); return toast(r.title + ' given to ' + mName(r.who) + '. Enjoy!', {icon: 'ok', undo: () => api.upd('redeems', r.id, {given: false})}); }
+ if (d.redUngive) return api.upd('redeems', d.redUngive, {given: false});
+ if (d.redCancel) { const r = byId('redeems', d.redCancel); const prev = strip(r); api.del('redeems', r.id); return toast('Cancelled. ' + ptsTxt(r.cost) + ' back to ' + mName(r.who) + '.', {undo: () => api.set('redeems', r.id, prev)}); }
+ if (d.done) return completeChore(byId('chores', d.done));
+ if (d.undone) { const c = byId('chores', d.undone); return api.upd('chores', c.id, {doneAt: null}); }
+ if (d.editChore) return choreForm(byId('chores', d.editChore));
+ if (d.editBill) return billForm(byId('bills', d.editBill), d.k);
+ if (d.editSpend) return spendForm(byId('spend', d.editSpend));
+ if (d.editGoal) return goalForm(byId('goals', d.editGoal));
+ if (d.editG) return groceryForm(byId('groceries', d.editG));
+ if (d.editTax) return receiptForm(byId('tax', d.editTax));
+ if (d.dep) return depositForm(byId('goals', d.dep));
+ if (d.paid) { const b = byId('bills', d.paid); const p = {...(b.paid||{})}; if (p[d.k]) delete p[d.k]; else p[d.k] = today(); billToGoal(b, d.k, !!p[d.k]); const gg = b.goalId && byId('goals', b.goalId); return api.upd('bills', b.id, {paid: p}).then(() => { if (p[d.k]) toast(b.name + ' paid' + (gg ? ', ' + rm2(b.amt) + ' added to ' + gg.name : ''), (b.rcpt||{})[d.k] ? {} : {action: {label: 'Add receipt', fn: () => billForm(byId('bills', b.id), d.k)}}); }); }
+ if (d.bought) return boughtForm(byId('groceries', d.bought));
+ if (d.loginbox) { const x = INBOX.find(i => i.id === d.loginbox); if (x) logInbox(x); return; }
+ if (d.skipinbox) { const x = INBOX.find(i => i.id === d.skipinbox); inboxDel(d.skipinbox); if (x && !fs) return; return toast('Ignored'); }
+ if (d.need) return api.upd('groceries', d.need, {st:'need'});
+ if (d.who) { ui.who = d.who; return render(); }
+ if (d.year) { ui.year = +d.year; return render(); }
+ if (d.mo) { ui.month = addMonths(ui.month, +d.mo); return render(); }
+});
+document.addEventListener('submit', e => { const f = e.target.closest('[data-ladd]'); if (!f) return; e.preventDefault(); const t = f.t.value.trim(); if (!t) return; const l = byId('lists', f.dataset.ladd); api.upd('lists', l.id, {items: [...(l.items||[]), {t, done:false}]}); ui.focusList = l.id; setTimeout(() => { const nf = document.querySelector('[data-ladd="'+l.id+'"] input'); if (nf) nf.focus(); }, 30); });
+$('#fab').onclick = () => { if (kidMode()) { if (ui.tab === 'wishes') return wishForm(); if (ui.tab === 'chores' && ui.chore !== 'rewards') return choreForm(); return openSheet({title: 'Add', body: '<div class="menu"><button type="button" data-kq="wish">A wish</button><button type="button" data-kq="chore">A task for someone</button><button type="button" data-kq="note">A note</button></div>'}); } const f = {plan: () => ui.plan === 'calendar' ? eventForm() : ui.plan === 'lists' ? listForm() : dishesForm(), chores: () => ui.chore === 'rewards' ? rewardForm() : choreForm(), house: () => houseForm(), groceries: () => $('#gName').focus(), tax: () => receiptForm(), money: () => ({budget: () => spendForm(), bills: () => billForm(), savings: () => goalForm(), pockets: () => giveForm()})[ui.money]()}[ui.tab];
+ if (f) return f();
+ openSheet({title:'Add', body:'<div class="menu"><button type="button" data-q="chore">Chore</button><button type="button" data-q="spend">Spending</button><button type="button" data-q="bill">Commitment</button><button type="button" data-q="goal">Savings goal</button><button type="button" data-q="grocery">Grocery item</button><button type="button" data-q="receipt">Tax receipt</button><button type="button" data-q="event">Calendar event</button><button type="button" data-q="meal">Today\'s dinner</button><button type="button" data-q="list">List or note</button><button type="button" data-q="house">House repair or plan</button></div>'});
+ document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { closeSheet(); ({chore: () => choreForm(), spend: () => spendForm(), bill: () => billForm(), goal: () => goalForm(), grocery: () => { location.hash = 'groceries'; setTimeout(() => $('#gName') && $('#gName').focus(), 50); }, receipt: () => receiptForm(), event: () => eventForm(), meal: () => mealForm(today(), 'd'), list: () => listForm(), house: () => houseForm()})[b.dataset.q](); }); };
+function copyList(){ const need = S.groceries.filter(g => g.st !== 'ok'); const txt = 'Shopping list\n' + AISLES.map(a => need.filter(g => (g.aisle||'Other') === a).map(g => '- ' + g.name + (g.qty ? ' (' + g.qty + ')' : '')).join('\n')).filter(Boolean).join('\n'); try { navigator.clipboard.writeText(txt).then(() => toast('List copied. Paste it into WhatsApp.'), () => toast('Could not copy here.')); } catch(e) { toast('Could not copy here.'); } }
+// Bottom bar: four main tabs, and More opens a small tray for Groceries, House and Tax.
+function setMore(open){ const p = $('#morePop'), b = $('#moreBtn'); if (!p || !b) return; p.hidden = !open; b.setAttribute('aria-expanded', open); document.body.classList.toggle('moreopen', open); }
+if ($('#moreBtn')) { $('#moreBtn').onclick = e => { e.stopPropagation(); setMore($('#morePop').hidden); };
+ $('#morePop').addEventListener('click', e => { if (e.target.closest('a')) setMore(false); });
+ document.addEventListener('click', e => { if (!e.target.closest('#morePop,#moreBtn')) setMore(false); }, true); }
+function route(){ const h = location.hash.slice(1); ui.tab = TITLES[h] ? h : 'home'; if (kidMode() && !['home','chores','wishes'].includes(ui.tab)) ui.tab = 'home'; if (ui.tab === 'chores' && meId()) setTimeout(() => S.chores.filter(c => c.newFor === meId()).forEach(c => api.upd('chores', c.id, {newFor: ''})), 4000); window.scrollTo(0,0); render(); }
+addEventListener('hashchange', route);
+
+/* ---------- example data (marked ex:true so it can be removed) ---------- */
+async function loadExamples(){ const t = today(), k = ym(t), ids = {};
+ const real = S.members.filter(m => !m.ex);
+ for (const [i,[n,c,r,ch]] of [['Ayah','#c4704f','Husband',4000],['Ibu','#d4849a','Wife',2500],['Aiman','#6f8fb5','Child',0],['Sara','#d9a03f','Child',0]].entries()) { if (real.length) { ids[n] = real[i % real.length].id; continue; } const id = rid(); ids[n] = id; await api.set('members', id, {name:n, color:c, role:r, chip:ch, chipDay: ch ? (n === 'Ayah' ? 25 : 1) : 0, ex:true}); if (n === 'Ibu' && ids.Ayah) await api.upd('members', ids.Ayah, {nafkah: 800, nafkahDay: 25, nafkahTo: id}); }
+ for (const [ti,o,tm,w,rep,pl] of [['School sports day',3,'08:00','Sara','none','SK Taman Melati'],['Dentist check-up',6,'10:30','Ibu','none','Klinik Pergigian Senyum'],['Family dinner at Tok\'s house',(7-((pd(t).getDay()+6)%7))%7 || 7,'19:30','','weekly',''],['Futsal training',1,'17:00','Aiman','weekly','Arena Futsal'],['PIBG meeting',10,'20:30','Ayah','none','Dewan sekolah']]) await api.add('events', {title:ti, date: addDays(t,o), time:tm, who: w ? ids[w] : '', repeat:rep, place:pl, note:'', ex:true});
+ for (const [o,b,l,dn] of [[0,'Nasi lemak','Sup ayam & sayur','Ikan bakar & air asam'],[1,'Roti canai & dhal','','Ayam masak merah'],[2,'','Nasi goreng kampung','Kari ayam']]) { const doc = {ex:true}; if (b) doc.b = b; if (l) doc.l = l; if (dn) doc.d = dn; if (!S.meals.find(x => x.id === addDays(t,o))) await api.set('meals', addDays(t,o), doc); }
+ const ch = [['Wash the dishes after dinner','daily',0,'Aiman',1,true],['Take out the rubbish','weekly',0,'Ayah',1,false],['Fold and put away laundry','weekly',1,'Ibu',2,false],['Water the plants','daily',-1,'Sara',1,false],['Clean the bathroom','weekly',3,'Ayah',3,false],['Tidy toys before bed','daily',0,'Sara',1,false],['Pay school PIBG fee','once',4,'Ibu',0,false]];
+ for (const [title,freq,o,w,pts,rot] of ch) await api.add('chores', {title, freq, due: addDays(t,o), who: ids[w], by: title === 'Clean the bathroom' ? ids.Ibu : w === 'Ibu' || w === 'Ayah' ? ids[w] : ids.Ibu, newFor: title === 'Clean the bathroom' ? ids.Ayah : '', pts, rotate: rot, done: [{d: addDays(t,-1), by: ids[w]}], ex:true});
+ for (const [n, bd, an] of [['Ayah', addDays(t, 40).replace(/^\d{4}/, '1990'), addDays(t, 9).replace(/^\d{4}/, '2014')], ['Ibu', addDays(t, 3).replace(/^\d{4}/, '1992'), addDays(t, 9).replace(/^\d{4}/, '2014')], ['Aiman', '2016-03-14', ''], ['Sara', '2019-08-02', '']]) { const m = member(ids[n]); if (m && m.ex) await api.upd('members', ids[n], {bday: bd, anniv: an}); }
+ for (const [title,cost,note] of [['Choose the movie on Friday',5,''],['Ice cream from the shop',8,''],['30 min extra screen time',10,'Weekends only'],['Pick the weekend outing',25,'']]) await api.add('rewards', {title, cost, note, ex:true});
+ const cats = {}; for (const [i,[n,l]] of TYPICAL.entries()) { const id = rid(); cats[n] = id; await api.set('cats', id, {name:n, limit:l, order:i, ex:true}); }
+ for (const [a,c,n,o] of [[286.4,'Groceries',"Lotus's weekly shop",-2],[64.5,'Eating out','Nasi kandar Sunday',-3],[120,'Petrol & tolls','RON95 full tank',-4],[48,'Kids & school','Buku latihan',-6],[312.8,'Groceries','Mydin monthly stock up',-9],[35,'Health','Panadol and vitamins',-10]]) await api.add('spend', {amt:a, cat:cats[c], note:n, date: addDays(t,o) < k+'-01' ? k+'-01' : addDays(t,o), who: ids.Ibu, ex:true});
+ for (const [n,a,d,kind,ends] of [['Home loan (Maybank)',2150,5,'Loan','2049-06'],['Car loan (Myvi)',780,10,'Loan','2028-03'],['TNB electricity',190,15,'Bill',''],['Air Selangor',42,20,'Bill',''],['Unifi fibre',129,1,'Bill',''],['Family takaful',320,25,'Insurance',''],['Netflix',55,12,'Subscription','']]) await api.add('bills', {name:n, amt:a, day:d, kind, ends, who: ids.Ayah, scope: n.startsWith('Car') ? 'mine' : 'home', owner: n.startsWith('Car') ? ids.Ayah : '', priv: n.startsWith('Car'), paid: d < new Date().getDate() - 2 ? {[k]: t} : {}, ex:true});
+ await api.add('bills', {name:'Phone plan (Ibu)', amt:68, day:18, kind:'Bill', ends:'', who: ids.Ibu, scope:'mine', owner: ids.Ibu, priv:false, paid:{}, ex:true});
+ for (const [n,tg,sv,by,w] of [['Emergency fund',15000,6200,addMonths(k,9),'ASB'],['Raya 2027',3000,900,addMonths(k,3),'Savings account'],['Family trip to Langkawi',5000,1500,addMonths(k,8),'Tabung']]) await api.add('goals', {name:n, target:tg, saved:sv, by, where:w, scope:'home', log:[{d: addDays(t,-5), a:200, by: ids.Ibu}], ex:true});
+ await api.add('goals', {name:'New laptop', target:4500, saved:1200, by: addMonths(k,6), where:'Savings account', scope:'mine', owner: ids.Ayah, priv:true, log:[], ex:true});
+ for (const [n,q,a,s] of [['Beras','10kg','Rice, dry & tins','need'],['Telur','30 biji','Dairy & eggs','low'],['Susu Dutch Lady','2 x 1L','Dairy & eggs','need'],['Minyak masak','','Rice, dry & tins','low'],['Bawang merah','1kg','Produce','need'],['Ayam','1 ekor','Meat & fish','need'],['Lampin Sara','','Baby & kids','need'],['Sabun basuh','','Household','ok'],['Gula','','Rice, dry & tins','ok'],['Milo','','Drinks & snacks','ok'],['Kicap','','Rice, dry & tins','ok']]) await api.add('groceries', {name:n, qty:q, aisle:a, st:s, ex:true});
+ const y = t.slice(0,4); for (const [m,a,c,d,w] of [['Popular Bookstore',230,'lifestyle','-03-14','Ayah'],['Klinik Mediviron',180,'medself','-05-02','Ibu'],['Tadika Seri Bestari (Jan-Jun)',1800,'childcare','-06-30','Ibu'],['Decathlon',260,'sports','-08-19','Ayah'],['SSPN deposit',2000,'sspn','-09-01','Ayah'],['Unifi bill (internet)',129,'lifestyle','-10-05','Ayah']]) await api.add('tax', {merchant:m, amt:a, cat:c, date: y+d, who: ids[w], ex:true});
+ if (!settings().name) await api.set('settings','home', {...strip(settings()), name: 'Rumah Kita'}); if (!myMoney.income) saveMyMoney({income: 7800});
+ await api.add('lists', {title:'Balik kampung packing', kind:'check', items: LIST_TPL[2][2].split('|').map((t,i) => ({t, done: i < 3})), date: addDays(t, 12), pin:true, by: ids.Ibu, at: new Date().toISOString(), ex:true});
+ await api.add('pocket', {to: ids.Aiman, from: ids.Ayah, kind: 'snack', amt: 50, date: addDays(t, -3), note: 'Duit belanja sekolah', by: ids.Ayah, at: new Date().toISOString(), ex:true});
+ await api.add('pocket', {to: ids.Aiman, from: ids.Aiman, kind: 'spent', amt: 12, date: addDays(t, -1), note: 'Kantin', by: ids.Ibu, at: new Date().toISOString(), ex:true});
+ await api.add('pocket', {to: ids.Sara, from: 'home', kind: 'loan', amt: 120, date: addDays(t, -10), note: 'Kasut sukan', by: ids.Ibu, at: new Date().toISOString(), ex:true});
+ await api.add('extras', {amt: 500, who: ids.Ayah, k, note: 'Bonus', at: new Date().toISOString(), ex:true});
+ await api.add('notes', {text:'Dah masak nasi, lauk dalam peti. Panaskan je ya', from: ids.Ibu, to: ids.Ayah, at: new Date(Date.now() - 40*60000).toISOString(), color: 0, seen: [], hearts: [], ex:true});
+ await api.add('notes', {text:'Jangan lupa ambil Aiman pukul 1 hari Jumaat', from: ids.Ayah, to: '', at: new Date(Date.now() - 26*3600000).toISOString(), color: 2, seen: [], hearts: [ids.Ibu], ex:true});
+ await api.add('lists', {title:'Useful numbers', kind:'note', note:'Plumber Ah Seng 012-345 6789\nTNB breakdown 15454\nWi-Fi: RumahKita_5G', items:[], by: ids.Ayah, at: new Date().toISOString(), ex:true});
+ toast('Example data added. Remove it any time under Household.');
+}
+
+/* ---------- sign-in ---------- */
+function authMsg(e){ const c = e && e.code || ''; return c === 'auth/unauthorized-domain' ? 'Sign-in is blocked for this web address. Add it in Firebase, Authentication, Settings, Authorized domains.' : c === 'auth/network-request-failed' ? 'No internet. Connect once to sign in.' : 'Could not sign in' + (c ? ' (' + c + ')' : '') + '.'; }
+async function signIn(){ if (LITE) return liteSignIn(); const p = new FB.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account'});
+ try { await FB.signInWithPopup(auth, p); }
+ catch(e) { if (['auth/popup-blocked','auth/operation-not-supported-in-this-environment','auth/cancelled-popup-request'].includes(e.code)) return FB.signInWithRedirect(auth, p); if (e.code !== 'auth/popup-closed-by-user') toast(authMsg(e)); } }
+function signOut(){ if (LITE) return liteSignOut(); if (auth) FB.signOut(auth); }
+
+/* ---------- boot ---------- */
+if (new URLSearchParams(location.search).has('rktest')) window.__rk = {api, S, mem, liteSync, saveMyMoney, putFile, getFileUrl, get myMoney(){ return myMoney; }, get sync(){ return sync; }};
+ui.month = ym(today()); ui.calMonth = ui.month; route();
+(async () => {
+ if (DEMO) { mode = 'local'; COLS.forEach(c => { mem[c] = lsLoad(c); S[c] = Object.entries(mem[c]).map(([id,v]) => ({id, ...v})); }); try { myMoney = JSON.parse(localStorage.getItem('rk-demo:mymoney') || '{}'); INBOX = JSON.parse(localStorage.getItem('rk-demo:inbox') || '[]'); } catch(e) {} render(); if (window.RUMAH_DEMO && !S.members.length) loadExamples(); return; }
+ if (LITE) { COLS.forEach(c => { mem[c] = lsLoad(c); S[c] = Object.entries(mem[c]).map(([id,v]) => ({id, ...v})); }); myMoney = lsGet(LSP + 'mymoney', {});
+  if (!lite.clientId) { mode = 'config'; return render(); }
+  const j = new URLSearchParams(location.search).get('join'); if (j) lsPut('rk:join', j);
+  loadGoogle().catch(() => {}); user = lsGet('rk:user', null);
+  if (!user) { mode = 'signin'; return render(); }
+  mode = liteHome() ? 'local' : 'setup'; render(); if (liteHome()) liteSync(); else if (liteTok()) liteOpen(); return; }
+ if (!firebaseConfig.apiKey || /PASTE/.test(firebaseConfig.apiKey)) { mode = 'config'; return render(); }
+ const V = 'https://www.gstatic.com/firebasejs/10.14.1/';
+ try { const [a, au, st] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js')]); FB = {...a, ...au, ...st}; }
+ catch(e) { $('#main').innerHTML = '<div class="card">'+empty('Could not load the app', 'Check your internet connection and open the app again.')+'</div>'; return; }
+ const app = FB.initializeApp(firebaseConfig); fbApp = app;
+ fs = FB.initializeFirestore(app, {localCache: FB.persistentLocalCache({tabManager: FB.persistentMultipleTabManager()}), ignoreUndefinedProperties: true});
+ auth = FB.initializeAuth(app, {persistence: [FB.indexedDBLocalPersistence, FB.browserLocalPersistence], popupRedirectResolver: FB.browserPopupRedirectResolver});
+ FB.getRedirectResult(auth).catch(e => toast(authMsg(e)));
+ let unsubs = [], timer;
+ FB.onAuthStateChanged(auth, u => { user = u; unsubs.forEach(f => f()); unsubs = []; clearTimeout(timer); COLS.forEach(c => S[c] = []); loaded = false; slow = false;
+  if (!u) { mode = 'signin'; gTok = null; return render(); }
+  if (googleClientId) loadGoogle().catch(() => {});
+  mode = 'loading'; render(); timer = setTimeout(() => { slow = true; render(); }, 8000);
+  myMoney = {}; PRIV.forEach(c => { SS[c] = []; SPv[c] = []; });
+  const denied = e => { if (e.code === 'permission-denied') { mode = 'denied'; render(); } else toast('Lost connection to saved data. Reopen the app to try again.'); };
+  unsubs = [...PRIV.map(c => FB.onSnapshot(PC(c), s => { SPv[c] = s.docs.map(x => ({id: x.id, ...x.data()})); merge(c); render(); }, e => console.warn('private', c, e.code))),
+   FB.onSnapshot(FB.doc(fs, 'households', HOUSEHOLD, 'people', myKey(), 'me', 'money'), s => { myMoney = s.data() || {}; render(); }, e => console.warn('money', e.code)),
+   FB.onSnapshot(PC('inbox'), s => { const before = new Set(INBOX.map(x => x.id)), first = !inboxSeen; inboxSeen = true; INBOX = s.docs.map(x => ({id: x.id, ...x.data()})); if (!first) INBOX.filter(x => !before.has(x.id)).forEach(x => toast('New payment ' + rm2(x.amt) + (x.to ? ' to ' + x.to : ''), {icon: 'info', action: {label: 'Log', fn: () => logInbox(x)}, ms: 10000})); render(); }, e => console.warn('inbox', e.code))];
+  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c), {includeMetadataChanges: true}, s => { const rows = s.docs.map(x => ({id: x.id, ...x.data()})); if (PRIV.includes(c)) { SS[c] = rows; merge(c); } else S[c] = rows; if (!s.metadata.fromCache) { loaded = true; slow = false; clearTimeout(timer); } if (mode === 'loading') mode = 'db'; render(); },
+   denied)));
+ });
+})();
