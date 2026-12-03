@@ -329,6 +329,45 @@ body.kid .chips:has([data-who]){display:none}
 .avup svg{width:22px;height:22px}
 .panel .avgrid label.avup{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;margin:3px;padding:0;text-align:center;line-height:1.1;font-size:11px;font-weight:700;color:var(--muted)}
 .panel .avgrid label.avup svg{display:block;width:22px;height:22px;flex:none}
+/* notes: polaroids, detail view, Memories */
+.note-p .nbody{cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.note-p.pol{background:#fffdf8;padding:8px 8px 8px;border-radius:3px}
+.note-p.pol::before{background:color-mix(in srgb,var(--nc) 75%,transparent)}
+.note-p .nph{width:100%;aspect-ratio:1;object-fit:cover;display:block;border-radius:2px;background:#eee}
+.note-p.pol .nt{font-size:14px;text-align:center;padding:2px 4px}
+.note-p.pol .nm{text-align:center}
+.nview{background:var(--nc);color:#3b2f28;border-radius:6px;padding:16px;box-shadow:3px 4px 0 rgba(60,40,30,.12)}
+.nview.pol{background:#fffdf8;padding:12px 12px 18px;max-width:420px;margin:0 auto;transform:rotate(-.6deg)}
+.nview img{width:100%;aspect-ratio:1;object-fit:cover;display:block;border-radius:2px}
+.nview .nt{font-size:17px;font-weight:600;line-height:1.4;word-break:break-word;margin-top:10px}
+.nview.pol .nt{text-align:center}
+.memb{display:inline-flex;align-items:center;gap:4px}
+.memb svg{width:20px;height:20px}
+.notes.mem{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nsel{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.panel .nsel label.btn{margin:0;display:inline-flex;align-items:center}
+.nsel img{width:72px;height:72px;object-fit:cover;border-radius:6px}
+.notes{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.ndot{background:var(--card)!important;box-shadow:inset 0 0 0 2px var(--muted)}
+.dots i.ndot{background:transparent!important}
+.nthumb{width:40px;height:40px;border-radius:6px;object-fit:cover;flex:none;display:block;box-shadow:1px 2px 0 rgba(60,40,30,.12)}
+/* replies stuck onto the original note */
+.nstack{display:flex;flex-direction:column;position:relative}
+.nstack .nrep{position:relative;z-index:2;margin:0 6px -14px 14px;background:var(--nc);color:#3b2f28;border-radius:3px 3px 10px 3px;padding:8px 10px 9px;box-shadow:2px 3px 0 rgba(60,40,30,.16);transform:rotate(2.2deg);cursor:pointer;display:flex;gap:8px;align-items:flex-start}
+.nstack .nrep::before{content:"";position:absolute;top:-6px;left:18px;width:30px;height:11px;background:rgba(255,255,255,.6);transform:rotate(-6deg);border-radius:2px}
+.nstack .nrep.fresh{box-shadow:0 0 0 2px var(--pandan),2px 3px 0 rgba(60,40,30,.16)}
+.nstack .nrep .nt{font-size:13px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.nstack .nrep .nm{font-size:11px;opacity:.75;margin-top:2px}
+.nstack .nrep .nthumb{width:30px;height:30px}
+.nstack .note-p{flex:1}
+.nreplies{display:flex;flex-direction:column;gap:10px;margin:0 0 10px}
+.nrv{background:var(--nc);color:#3b2f28;border-radius:4px 4px 12px 4px;padding:10px 12px;margin-left:18px;box-shadow:2px 3px 0 rgba(60,40,30,.12);transform:rotate(.6deg)}
+.nrv:nth-child(2n){transform:rotate(-.6deg)}
+.nrv img{width:100%;max-width:240px;aspect-ratio:1;object-fit:cover;display:block;border-radius:2px;margin-bottom:6px}
+.nrv .nt{font-size:15px;font-weight:600;line-height:1.35;word-break:break-word}
+.nrv .nm{font-size:12px;opacity:.75;margin-top:4px}
+.nquote{display:flex;gap:10px;align-items:center;background:var(--nc);color:#3b2f28;border-radius:6px;padding:10px 12px;font-weight:600;font-size:14px}
+.nquote .m{color:#3b2f28;opacity:.7;font-weight:500}
 
 
 /* Lite and Plus */
@@ -350,3 +389,8 @@ nav .lockp::after{content:'';position:absolute;top:6px;right:calc(50% - 18px);wi
 .pbuy.best{border-color:var(--mango);background:color-mix(in srgb,var(--mango) 10%,transparent)}
 .pbuy b{font-size:20px}.pbuy span{font-size:12px;color:var(--muted)}
 .pbuy:disabled{opacity:.6}
+
+/* Colour schemes (kita/look.js). Terracotta is the base in style.css. */
+.chip .swatch{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
+:root[data-scheme=pandan]{--pandan:light-dark(#4f8a68,#8cc4a2);--pandanDeep:light-dark(#3c6f52,#5f9a78);--head:light-dark(#5e8f6f,#3d5e4a);--peach:light-dark(#b9d6bf,#7fb093);--glow:light-dark(rgba(200,235,205,.35),rgba(140,210,165,.15));--onP:light-dark(#ffffff,#14261c)}
+:root[data-scheme=laut]{--pandan:light-dark(#4f7fa6,#8fb7da);--pandanDeep:light-dark(#3c6588,#6496c0);--head:light-dark(#5b84a8,#3b5873);--peach:light-dark(#b8cfe3,#86a9c9);--glow:light-dark(rgba(200,222,245,.35),rgba(140,180,225,.15));--onP:light-dark(#ffffff,#13202c)}

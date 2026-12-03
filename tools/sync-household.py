@@ -50,10 +50,12 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
 a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(...COLS.filter(kitaCol).map(c => FB.onSnapshot(P(c),", label='kid collections')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
-fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js'))
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
+a = sub(a, "if (m) m.content = dark ? '#7f4a37' : '#c97a5b'; }", "if (m) m.content = kitaHeadColor(dark); }", label='scheme head colour')
+a = sub(a, "Saved on this phone only.</p>' +", "Saved on this phone only.</p>' + kitaSchemeRow() +", label='scheme chips')
 wr('app.js', a)
 
 # ---------- other files ----------
@@ -64,6 +66,7 @@ i = rd('index.html')
 i = re.sub(r'<title>.*?</title>', '<title>Rumah Kita</title>', i)
 i = re.sub(r'<meta name="description" content=".*?">', '<meta name="description" content="Chores, money, plans and groceries for your whole family, on every phone.">', i)
 i = sub(i, "localStorage.getItem('rumah:theme')", "localStorage.getItem('rk:theme')")
+i = sub(i, "document.documentElement.dataset.theme=t}catch(e){}", "document.documentElement.dataset.theme=t;var c=localStorage.getItem('rk:scheme');if(c==='pandan'||c==='laut')document.documentElement.dataset.scheme=c}catch(e){}", label='scheme boot')
 i = sub(i, 'content="Rumah">', 'content="Rumah Kita">', label='apple title')
 wr('index.html', i)
 

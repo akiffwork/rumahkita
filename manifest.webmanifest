@@ -1,7 +1,7 @@
 {
   "name": "Rumah Kita",
   "short_name": "Rumah Kita",
-  "description": "Chores, money, plans and groceries for your family, saved in your own Google Drive.",
+  "description": "Chores, money, plans and groceries for your whole family, on every phone.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
