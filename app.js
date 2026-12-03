@@ -116,7 +116,7 @@ const binTitle = t => { const d = t.data || {}; return d.title || d.name || d.no
 const BINCOL = {chores:'Chore', spend:'Spending', bills:'Commitment', goals:'Savings goal', events:'Event', lists:'List', tax:'Tax receipt', upkeep:'House', rewards:'Reward', notes:'Note', pocket:'Pocket money', extras:'Extra chip-in', cats:'Category', members:'Family member', dishes:'Dish'};
 function binForm(){ const items = S.trash.slice().sort((a, b) => (b.at||'').localeCompare(a.at||''));
  openSheet({title: 'Bin', body: '<p class="note" style="margin-top:0">Deleted entries stay here for 30 days. Restore puts them back exactly as they were.</p>' + (items.length ? items.map(t => '<div class="row"><div class="main"><div class="t">'+esc(binTitle(t))+'</div><div class="m">'+esc(BINCOL[t.col] || t.col)+' · deleted by '+esc(mName(t.by))+' '+esc(ago(t.at))+'</div></div><button type="button" class="btn ghost" data-restore="'+esc(t.id)+'">Restore</button></div>').join('') : '<div class="m" style="color:var(--muted)">The Bin is empty.</div>')}); }
-function purgeBin(){ const cut = new Date(Date.now() - 30*864e5).toISOString(); (S.trash || []).filter(t => (t.at||'') < cut).forEach(t => { raw.del('trash', t.id); const f = t.data && t.data.file; if (f) setTimeout(() => delFile(f), 100); }); }
+function purgeBin(){ const cut = new Date(Date.now() - binDays()*864e5).toISOString(); (S.trash || []).filter(t => (t.at||'') < cut).forEach(t => { raw.del('trash', t.id); const f = t.data && t.data.file; if (f) setTimeout(() => delFile(f), 100); }); }
 const settings = () => S.settings.find(s => s.id === 'home') || {};
 const member = id => S.members.find(m => m.id === id);
 function av(id, size){ const m = member(id); if (!m) return '<span class="av" style="background:var(--line);color:var(--muted)'+(size?';width:'+size+'px;height:'+size+'px':'')+'">?</span>'; if (m.pic === 'photo' && okPhoto(m.photo)) return '<span class="av avp" title="'+esc(m.name)+'"><img src="'+m.photo+'" alt=""></span>'; if (m.pic && AVMAP[m.pic]) return '<span class="av avp" title="'+esc(m.name)+'">'+AVMAP[m.pic][2]+'</span>'; return '<span class="av" title="'+esc(m.name)+'" style="background:'+esc(m.color||COLORS[0])+'">'+esc((m.name||'?').trim().charAt(0).toUpperCase())+'</span>'; }
@@ -498,7 +498,7 @@ function settingsForm(){ const s = settings();
  '<label>Family members</label>' + (S.members.length ? S.members.map(m => '<div class="row" style="flex-wrap:wrap"><button type="button" class="avt" data-avt="'+esc(m.id)+'" aria-label="Change '+esc(m.name)+'\'s picture">'+av(m.id)+'</button><div class="avgridw" style="flex-basis:100%;order:9">'+picGrid(m).replace('<div class="avgrid"', '<div class="avgrid" hidden')+'</div><div class="main" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,8em);gap:8px"><input name="mn_'+esc(m.id)+'" value="'+esc(m.name)+'" aria-label="Name"><select name="mr_'+esc(m.id)+'" aria-label="Role">'+opt('', 'Role', m.role || '')+ROLES.map(r => opt(r, r, m.role)).join('')+'</select><input name="me_'+esc(m.id)+'" value="'+esc(m.email)+'" type="email" placeholder="Google email they sign in with" aria-label="Google email" style="grid-column:1/-1"'+(m.role === 'Child' ? ' hidden' : '')+'><label class="mini"><span>Birthday'+(m.bday ? ' <span class="m">· '+esc(ageTxt(m))+'</span>' : '')+'</span><input type="date" name="mb_'+esc(m.id)+'" value="'+esc(m.bday||'')+'"></label><label class="mini"'+(m.role === 'Child' ? ' hidden' : '')+'>'+'<span>Anniversary'+(m.anniv ? ' <span class="m">· '+esc(annTxt(m.anniv))+'</span>' : '')+'</span><input type="date" name="ma_'+esc(m.id)+'" value="'+esc(m.anniv||'')+'"></label></div>'+(m.id === meId() ? '<span class="tag ok">You</span>' : '<button type="button" class="link" data-rm="'+esc(m.id)+'" style="color:var(--chili)">Remove</button>')+'</div>').join('') + '<p class="note">Give each adult the Google email they sign in with, so the app knows who is who. Children need only a name. Tap a picture to change it.</p>' : '<p class="note">Nobody added yet.</p>') +
  field('Add someone', '<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,7em) auto">'+inp('newm','','placeholder="Name" autocomplete="off"')+'<select name="newr" aria-label="Role">'+ROLES.map(r => opt(r, r, S.members.length ? 'Child' : '')).join('')+'</select><button type="button" class="btn" id="addm">Add</button></div>') +
  '<div class="colors" style="margin-top:10px">'+COLORS.map((c,i) => '<label><input type="radio" name="mc" value="'+c+'"'+(i === S.members.length % COLORS.length ? ' checked' : '')+'><span style="background:'+c+'"></span></label>').join('')+'</div>' +
- kitaSection() +
+ kitaPlanRow() + kitaSection() + kitaPlansSection() +
  '<label>Try it out</label><div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn ghost" id="exLoad">Fill with example data</button><button type="button" class="btn ghost" id="exClear">Remove example data</button></div>' +
  (S.members.some(m => m.role === 'Child') ? '<label>Kids view</label><div class="row" style="border:0;padding-top:0;flex-wrap:wrap;gap:8px"><div class="main" style="flex-basis:100%"><div class="m">Hand this phone to a child: they only see their chores, points, notes and wishes. Leaving needs the parent PIN.</div></div>'+S.members.filter(m => m.role === 'Child').map(m => '<button type="button" class="btn ghost" data-kid="'+esc(m.id)+'">Open '+esc(m.name)+'\'s view</button>').join('')+'<button type="button" class="link" data-act="kidpin">'+(settings().kidPin ? 'Change PIN' : 'Set PIN')+'</button></div>' : '') + '<label>Bin</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deleted entries wait here for 30 days so you can bring them back. '+(S.trash.length ? S.trash.length + ' in the Bin now.' : 'Empty now.')+'</div></div><button type="button" class="btn ghost" data-act="bin">Open Bin</button></div>' + '<label>Start fresh</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deletes every chore, bill, spending, saving, receipt, event, meal, list and grocery item for both of you. Keeps family members who have an email, the household name, and your Drive folder.</div></div><button type="button" class="btn ghost" id="wipeAll" style="color:var(--chili)">Delete everything</button></div>' +
  (driveAvail() ? '<label>Google Drive copy of receipts</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">'+(s.drive && s.drive.root ? esc(s.drive.name || 'Chosen folder') : 'No folder chosen')+'</div><div class="m">'+(s.drive && s.drive.root ? (pickedHere() ? 'Connected on this phone. New receipts copy there by themselves.' : 'Not connected on this phone yet. Tap Connect and pick the same folder.') : 'Pick your shared receipts folder. Each of you does this once on your own phone.')+'</div></div><button type="button" class="btn ghost" data-act="drivepick">'+(s.drive && s.drive.root ? (pickedHere() ? 'Change' : 'Connect') : 'Choose')+'</button></div>' : ''),
@@ -1513,7 +1513,7 @@ async function kitaFind(){ hhDoc = null; kitaSuper = false; kitaInvited = false;
 // Live copy of my household's access list; if I am removed, show the closed door.
 function kitaListen(unsubs){ if (!KITA || !HH) return;
  unsubs.push(FB.onSnapshot(FB.doc(fs, 'households', HH), s => { if (!s.exists()) return; hhDoc = s.data(); if (!(hhDoc.members || []).includes(em())) { kitaKeep(''); mode = 'denied'; } render(); }, e => { if (e.code === 'permission-denied') { kitaKeep(''); mode = 'denied'; render(); } }));
- kitaUnsubs = unsubs; kitaInvites_(); }
+ kitaUnsubs = unsubs; kitaInvites_(); kitaReturn(); }
 // Rumah Kita admins only: live list of invited families.
 function kitaInvites_(){ if (!kitaSuper || !kitaUnsubs || kitaInvL) return; kitaInvL = true;
  kitaUnsubs.push(FB.onSnapshot(FB.collection(fs, 'invites'), s => { kitaInvites = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, () => { kitaInvites = []; })); }
@@ -1561,6 +1561,100 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kact
  if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(settingsForm, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
 });
 document.addEventListener('submit', e => { if (e.target.id !== 'kitaNew') return; e.preventDefault(); kitaCreate(e.target.elements); });
+
+/* ---------- Rumah Kita: Lite and Plus ----------
+   Inserted into app.js after families.js by tools/sync-household.py. Every household starts on Lite.
+   Plus is switched on per household by a Rumah Kita admin (households/{id}.plan), never by the family.
+   Lite: up to 2 adults, notes, chores (no points/rewards), groceries (no prices), calendar, meals, lists,
+   the household budget, LITE_BILLS commitments, LITE_GOALS savings goal, a 7-day bin.
+   Plus: kids (view, points, rewards, pockets, wishes), my own money, house upkeep, tax receipts,
+   price book, unlimited commitments and goals, a 30-day bin.
+   Locks wrap the household app's own functions, so the household app itself needs no changes. */
+const LITE_BILLS = 5, LITE_GOALS = 1, LITE_ADULTS = 2;
+const isPlus = () => !KITA || !!(hhDoc && hhDoc.plan === 'plus');
+function binDays(){ return isPlus() ? 30 : 7; }
+const PLUS = {
+ kids: ['Bring the kids in', 'Add children, give them a kids view on a shared phone, chores with points, rewards and a wish list.'],
+ rewards: ['Points and rewards', 'Kids earn points for chores, with bonuses for a clean week, and swap them for rewards you set.'],
+ wishes: ['Wish list', 'Kids ask for gifts and treats. You approve, save towards it, or turn it into a reward.'],
+ pockets: ['Pocket money', 'Track duit belanja, loans to the kids and what they spent, person by person.'],
+ mine: ['My own money', 'Your private income, spending and goals, plus nafkah and zakat pendapatan, which only you can see.'],
+ house: ['House upkeep', 'Repairs, aircon servicing and big plans, each with a cost and a tabung to save for it.'],
+ tax: ['Tax receipts (LHDN)', 'Snap receipts all year, sorted by relief type with the caps, ready for e-Filing.'],
+ price: ['Grocery price book', 'Log what you paid and the app learns usual prices, the cheapest shop, and what this list will cost.'],
+ bills: ['Unlimited commitments', 'Lite keeps ' + LITE_BILLS + ' bills and loans. Plus has no limit.'],
+ goals: ['Unlimited savings goals', 'Lite keeps ' + LITE_GOALS + ' tabung. Plus lets you save for many things at once.'],
+ adults: ['More grown-ups', 'Lite is for the two of you. Plus adds grandparents, helpers and anyone else who lives with you.']};
+const PLUS_ALL = ['kids', 'mine', 'house', 'tax', 'price', 'bills', 'goals'];
+const PLUS_I = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2l2.4 6.6L21 9.3l-5.2 4.3L17.6 21 12 17.3 6.4 21l1.8-7.4L3 9.3l6.6-.7z"/></svg>';
+const plusTag = '<span class="plustag">' + PLUS_I + 'Plus</span>';
+function plusWall(key){ const [t, d] = PLUS[key] || PLUS.kids;
+ return '<div class="card pluswall">' + plusTag + '<h3>' + esc(t) + '</h3><p class="note">' + esc(d) + '</p><button class="btn" data-plus="' + esc(key) + '">See Rumah Kita Plus</button></div>'; }
+function plusSheet(key){ const main = PLUS[key];
+ openSheet({title: 'Rumah Kita Plus', body:
+  (main ? '<div class="pluswall flat">' + plusTag + '<h3>' + esc(main[0]) + '</h3><p class="note">' + esc(main[1]) + '</p></div>' : '') +
+  '<label>Everything in Plus</label>' + [...new Set([key, ...PLUS_ALL])].filter(k => PLUS[k] && k !== key).map(k => '<div class="row" style="padding:8px 0"><span class="pdot">' + PLUS_I + '</span><div class="main"><div class="t">' + esc(PLUS[k][0]) + '</div><div class="m">' + esc(PLUS[k][1]) + '</div></div></div>').join('') +
+  (hhIsAdmin() ? '<div class="price"><button type="button" class="pbuy" data-buy="month"><b>RM 5</b><span>a month</span></button><button type="button" class="pbuy best" data-buy="year"><b>RM 49</b><span>a year, 2 months free</span></button></div><p class="note">One plan for the whole home. Pay by FPX online banking or card through ToyyibPay. Nothing you saved is lost if you go back to Lite.</p>'
+   : '<p class="note">One plan for the whole home, RM 5 a month or RM 49 a year. Ask ' + esc(kitaOwnerName()) + ' to upgrade under Household. Nothing you saved is lost on Lite.</p>') }); }
+const kitaOwnerName = () => { const m = hhDoc && S.members.find(x => (x.email || '').toLowerCase() === hhDoc.owner); return m ? m.name : (hhDoc ? hhDoc.owner : 'the owner'); };
+const plusUntilTxt = () => hhDoc && hhDoc.plusUntil && hhDoc.plusUntil.toDate ? hhDoc.plusUntil.toDate().toLocaleDateString('en-MY', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+
+// Paying: ToyyibPay bill made on our server, then off to ToyyibPay's page and back with ?paid=<payment id>.
+let fnMod = null;
+async function kitaFn(name, data){ if (!fnMod) fnMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');
+ return (await fnMod.httpsCallable(fnMod.getFunctions(fbApp, 'asia-southeast1'), name)(data)).data; }
+async function plusBuy(term){ if (!hhDoc || !navigator.onLine) return toast('Go online to pay', {icon: 'info'}); const t = toast('Opening ToyyibPay…', {icon: 'busy', ms: 0});
+ try { const r = await kitaFn('plusCheckout', {term, household: HH}); t.update('Taking you to ToyyibPay…', {icon: 'busy', ms: 0}); location.href = r.url; }
+ catch(e) { t.update(e.message && !/internal/i.test(e.message) ? e.message : 'Could not start the payment. Try again in a minute.', {icon: 'err', ms: 6000}); } }
+document.addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (!b) return; e.preventDefault(); b.disabled = true; plusBuy(b.dataset.buy); });
+let paidChecked = false;
+async function kitaReturn(){ const q = new URLSearchParams(location.search), id = q.get('paid'); if (!id || paidChecked) return; paidChecked = true;
+ history.replaceState(null, '', location.pathname + location.hash);
+ if (q.get('status_id') && q.get('status_id') !== '1') return toast('The payment did not go through. Nothing was charged.', {icon: 'info', ms: 7000});
+ const t = toast('Checking your payment…', {icon: 'busy', ms: 0});
+ for (let i = 0; i < 5; i++) { try { const r = await kitaFn('plusCheck', {id}); if (r.result === 'paid' || r.result === 'already') return t.update('Terima kasih! Plus is on for your whole home.', {icon: 'party', ms: 7000}); } catch(e) {} await new Promise(ok => setTimeout(ok, 3000)); }
+ t.update('Payment is still being confirmed. Plus turns on by itself once ToyyibPay confirms it.', {icon: 'info', ms: 8000}); }
+
+// Views: show what the feature does instead of the feature.
+const _vHouse = vHouse, _vTax = vTax, _vWishes = vWishes, _vRewards = vRewards, _vPockets = vPockets;
+vHouse = (...a) => isPlus() ? _vHouse(...a) : plusWall('house');
+vTax = (...a) => isPlus() ? _vTax(...a) : plusWall('tax');
+vWishes = (...a) => isPlus() || kidMode() ? _vWishes(...a) : plusWall('wishes');
+vRewards = (...a) => isPlus() || kidMode() ? _vRewards(...a) : plusWall('rewards');
+vPockets = (...a) => isPlus() ? _vPockets(...a) : plusWall('pockets');
+// Forms: Plus-only features, and Lite's limits on new items.
+const _houseForm = houseForm, _receiptForm = receiptForm, _wishForm = wishForm, _rewardForm = rewardForm, _giveForm = giveForm, _billForm = billForm, _goalForm = goalForm, _enterKid = enterKid, _addMember = addMember, _boughtForm = boughtForm, _priceInfo = priceInfo;
+houseForm = (...a) => isPlus() ? _houseForm(...a) : plusSheet('house');
+receiptForm = (...a) => isPlus() ? _receiptForm(...a) : plusSheet('tax');
+wishForm = (...a) => isPlus() || kidMode() ? _wishForm(...a) : plusSheet('wishes');
+rewardForm = (...a) => isPlus() ? _rewardForm(...a) : plusSheet('rewards');
+giveForm = (...a) => isPlus() ? _giveForm(...a) : plusSheet('pockets');
+enterKid = (...a) => isPlus() ? _enterKid(...a) : plusSheet('kids');
+billForm = (b, ...a) => (!(b && b.id) && !isPlus() && S.bills.filter(x => !x.priv).length >= LITE_BILLS) ? plusSheet('bills') : _billForm(b, ...a);
+goalForm = (g, ...a) => (!(g && g.id) && !isPlus() && S.goals.filter(x => !x.priv).length >= LITE_GOALS) ? plusSheet('goals') : _goalForm(g, ...a);
+priceInfo = (...a) => isPlus() ? _priceInfo(...a) : null;
+boughtForm = (g, ...a) => { if (isPlus()) return _boughtForm(g, ...a); const prev = strip(g); api.upd('groceries', g.id, {st: 'ok', askTo: ''}); toast('Bought ' + g.name, {action: {label: 'Undo', fn: () => api.set('groceries', g.id, prev)}}); };
+addMember = f => { if (!isPlus() && f && f.newm && f.newm.value.trim()) { const r = f.newr ? f.newr.value : '';
+  if (r === 'Child') { f.newm.value = ''; return setTimeout(() => plusSheet('kids'), 120); }
+  if (S.members.filter(m => m.role !== 'Child').length >= LITE_ADULTS) { f.newm.value = ''; return setTimeout(() => plusSheet('adults'), 120); } }
+ return _addMember(f); };
+// Private views of money ("Mine", spouse's shared) are Plus.
+document.addEventListener('click', e => { if (isPlus()) return; const t = e.target.closest('[data-scope],[data-plus]'); if (!t) return;
+ if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
+ if (t.dataset.scope !== 'home') { e.preventDefault(); e.stopImmediatePropagation(); plusSheet('mine'); } }, true);
+
+function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>' : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
+
+// Rumah Kita admins: every household and its plan.
+let kitaHHs = [], kitaHHL = false;
+function kitaHouseholds_(){ if (!kitaSuper || !kitaUnsubs || kitaHHL) return; kitaHHL = true;
+ kitaUnsubs.push(FB.onSnapshot(FB.collection(fs, 'households'), s => { kitaHHs = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, () => { kitaHHs = []; })); }
+function kitaPlansSection(){ if (!KITA || !kitaSuper) return ''; kitaHouseholds_();
+ return '<label>Households and plans</label><p class="note" style="margin-top:0">Only Rumah Kita admins see this. Tap to switch a home between Lite and Plus.</p>'
+  + kitaHHs.map(x => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + esc(x.name || x.id) + '</div><div class="m">' + esc(x.owner) + ' · ' + (x.members || []).length + ' signed in</div></div><button type="button" class="chip' + (x.plan === 'plus' ? ' on' : '') + '" data-kplan="' + esc(x.id) + '">' + (x.plan === 'plus' ? 'Plus' : 'Lite') + '</button></div>').join(''); }
+document.addEventListener('click', e => { if (e.target.closest('[data-renew]')) { e.preventDefault(); closeSheet(); setTimeout(() => openSheet({title: 'Renew Plus', body: '<p class="note">Paid until ' + esc(plusUntilTxt()) + '. More time is added after that date.</p><div class="price"><button type="button" class="pbuy" data-buy="month"><b>RM 5</b><span>1 more month</span></button><button type="button" class="pbuy best" data-buy="year"><b>RM 49</b><span>1 more year</span></button></div>'}), 60); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-kplan]'); if (!b) return; e.preventDefault(); const x = kitaHHs.find(h => h.id === b.dataset.kplan); if (!x) return; const plan = x.plan === 'plus' ? 'lite' : 'plus';
+ FB.updateDoc(FB.doc(fs, 'households', x.id), {plan}).then(() => { toast((x.name || x.id) + ' is on ' + (plan === 'plus' ? 'Plus' : 'Lite') + ' now', {icon: 'ok'}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'})); });
 
 
 /* ---------- boot ---------- */

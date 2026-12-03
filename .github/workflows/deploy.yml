@@ -1,0 +1,31 @@
+# Deploys the server functions (payments) and Firestore rules to the dalamrumah Firebase project
+# whenever they change on main.
+# Repository secrets:
+#   FIREBASE_SERVICE_ACCOUNT  JSON key of a service account in dalamrumah with the roles
+#                             Editor, Cloud Functions Admin and Firebase Rules Admin.
+#   TOYYIBPAY_SECRET          the ToyyibPay User Secret Key (sandbox or live, matching functions/.env).
+name: Deploy server
+on:
+  push:
+    branches: [main]
+    paths: ['functions/**', 'firestore.rules', 'firebase.json', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=dev
+        working-directory: functions
+      - name: Write credentials and the ToyyibPay key
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          printf '\nTOYYIBPAY_SECRET=%s\n' "$TP" >> functions/.env
+        env:
+          SA: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          TP: '${{ secrets.TOYYIBPAY_SECRET }}'
+      - name: Deploy
+        run: npx --yes firebase-tools@14 deploy --only functions,firestore:rules --project dalamrumah --non-interactive --force
+        env: { GOOGLE_APPLICATION_CREDENTIALS: '${{ runner.temp }}/sa.json' }

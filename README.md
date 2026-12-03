@@ -25,10 +25,25 @@ Rules live in `firestore.rules` and are checked by `tests/rules.test.mjs`:
     python3 tools/sync-household.py ../household
 
 copies the household app, renames its phone storage and caches (`rk:` / `rk-`), and inserts
-`kita/families.js` (households, roles, invites). `kita/BASE` records the household commit it came
+`kita/families.js` (households, roles, invites) and `kita/plus.js` (Lite/Plus). `kita/BASE` records the household commit it came
 from. If the household app changed a spot the script hooks into, it stops and names it.
+
+## Payments (ToyyibPay)
+
+Owners and co-admins pay RM5 a month or RM49 a year from any Plus card. `functions/index.js` makes the
+ToyyibPay bill, checks the payment with ToyyibPay when it comes back, and sets `plan: 'plus'` and
+`plusUntil` on the household; a daily job moves lapsed homes back to Lite. `functions/.env` picks
+sandbox or live ToyyibPay. GitHub Actions (`.github/workflows/deploy.yml`) deploys the functions and
+`firestore.rules` on every change to main, using the repository secrets `FIREBASE_SERVICE_ACCOUNT`
+and `TOYYIBPAY_SECRET`.
 
 ## Not on yet
 
-Push notifications and payment auto-log need the server functions deployed to `dalamrumah`
-(`vapidKey` and `payLog` in `config.js`). Lite and Plus plans come in a later step.
+Push notifications and payment auto-log need their server functions ported to `dalamrumah`
+(`vapidKey` and `payLog` in `config.js`).
+
+## Lite and Plus
+
+Every household starts on Lite (`plan: 'lite'`). A Rumah Kita admin switches a home to Plus under
+Household > Households and plans. The locks live in `kita/plus.js`: they wrap the household app's own
+views and forms, so the household app needs no changes.

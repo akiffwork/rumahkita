@@ -6,6 +6,9 @@ rules_version = '2';
 //     owner   = the invited person. Adds/removes anyone, makes co-admins.
 //     admins  = owner + co-admins. Add/remove plain members.
 //     members = everyone who may sign in. Members cannot add anyone.
+//     plan    = 'lite' or 'plus'. Only Rumah Kita admins and the payment server change it.
+//     plusUntil = paid-up date, written only by the payment server.
+//   payments/{id}                       server only (no rule = no access).
 //   households/{h}/people/{email}/...   private to that one person (income, private money, payment inbox).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -31,7 +34,7 @@ service cloud.firestore {
 
     match /households/{h} {
       allow get: if inHH(h);
-      allow list: if signedIn() && em() in resource.data.members;
+      allow list: if signedIn() && (em() in resource.data.members || kitaAdmin());
       // The invited person (or a Rumah Kita admin) starts their own household, keyed by their email.
       allow create: if signedIn() && h == em()
         && (exists(/databases/$(database)/documents/invites/$(em())) || kitaAdmin())
@@ -43,6 +46,7 @@ service cloud.firestore {
       allow update: if inHH(h)
         && request.resource.data.owner == resource.data.owner
         && request.resource.data.plan == resource.data.plan
+        && request.resource.data.get('plusUntil', null) == resource.data.get('plusUntil', null)
         && request.resource.data.owner in request.resource.data.admins
         && request.resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0
         && request.resource.data.members.size() <= 12
@@ -52,6 +56,9 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members'])
               && resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0)
         );
+      // Rumah Kita admins switch a home between Lite and Plus (later: the payment server does this).
+      allow update: if kitaAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan'])
+        && request.resource.data.plan in ['lite', 'plus'];
       allow delete: if false;
 
       match /people/{email}/{document=**} {
