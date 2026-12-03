@@ -68,6 +68,7 @@ async function kitaHH(patch, ok){ try { await FB.updateDoc(FB.doc(fs, 'household
  catch(e) { toast('Could not save (' + (e.code || 'error') + ')', {icon: 'err'}); return false; } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-kact],[data-krm],[data-kadm],[data-kinv]'); if (!b || !KITA) return; e.preventDefault(); const d = b.dataset, f = $('#sheetForm') && $('#sheetForm').elements;
  if (d.kact === 'add') { const v = (f.kadd.value || '').trim().toLowerCase(); if (!emailOk(v)) return f.kadd.focus(); if ((hhDoc.members || []).includes(v)) return toast(v + ' is already in', {icon: 'info'});
+  if (!isPlus() && (hhDoc.members || []).length >= LITE_ADULTS) return plusSheet('adults');
   return kitaHH({members: FB.arrayUnion(v)}, v + ' can now sign in. Send them ' + location.origin + location.pathname); }
  if (d.krm) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return kitaHH({members: FB.arrayRemove(d.krm), admins: FB.arrayRemove(d.krm)}, d.krm + ' removed'); }
  if (d.kadm) { const on = (hhDoc.admins || []).includes(d.kadm); return kitaHH({admins: on ? FB.arrayRemove(d.kadm) : FB.arrayUnion(d.kadm)}, on ? d.kadm + ' is a member now' : d.kadm + ' is a co-admin now'); }

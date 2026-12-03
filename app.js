@@ -1553,6 +1553,7 @@ async function kitaHH(patch, ok){ try { await FB.updateDoc(FB.doc(fs, 'household
  catch(e) { toast('Could not save (' + (e.code || 'error') + ')', {icon: 'err'}); return false; } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-kact],[data-krm],[data-kadm],[data-kinv]'); if (!b || !KITA) return; e.preventDefault(); const d = b.dataset, f = $('#sheetForm') && $('#sheetForm').elements;
  if (d.kact === 'add') { const v = (f.kadd.value || '').trim().toLowerCase(); if (!emailOk(v)) return f.kadd.focus(); if ((hhDoc.members || []).includes(v)) return toast(v + ' is already in', {icon: 'info'});
+  if (!isPlus() && (hhDoc.members || []).length >= LITE_ADULTS) return plusSheet('adults');
   return kitaHH({members: FB.arrayUnion(v)}, v + ' can now sign in. Send them ' + location.origin + location.pathname); }
  if (d.krm) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return kitaHH({members: FB.arrayRemove(d.krm), admins: FB.arrayRemove(d.krm)}, d.krm + ' removed'); }
  if (d.kadm) { const on = (hhDoc.admins || []).includes(d.kadm); return kitaHH({admins: on ? FB.arrayRemove(d.kadm) : FB.arrayUnion(d.kadm)}, on ? d.kadm + ' is a member now' : d.kadm + ' is a co-admin now'); }
@@ -1638,6 +1639,17 @@ addMember = f => { if (!isPlus() && f && f.newm && f.newm.value.trim()) { const 
   if (r === 'Child') { f.newm.value = ''; return setTimeout(() => plusSheet('kids'), 120); }
   if (S.members.filter(m => m.role !== 'Child').length >= LITE_ADULTS) { f.newm.value = ''; return setTimeout(() => plusSheet('adults'), 120); } }
  return _addMember(f); };
+// One gate for every way a child could be added (Add, role dropdown, "add me", Save): the data layer.
+const kidBlocked = (d, prev) => !isPlus() && d && d.role === 'Child' && !d.ex && !(prev && prev.role === 'Child');
+const _apiAdd = api.add, _apiUpd = api.upd;
+api.add = (c, d, ...a) => { if (c === 'members' && kidBlocked(d)) { setTimeout(() => plusSheet('kids'), 150); return Promise.resolve(false); } return _apiAdd.call(api, c, d, ...a); };
+api.upd = (c, id, d, ...a) => { if (c === 'members' && kidBlocked(d, byId('members', id))) { const {role, ...rest} = d; setTimeout(() => plusSheet('kids'), 150); return Object.keys(rest).length ? _apiUpd.call(api, c, id, rest, ...a) : Promise.resolve(false); } return _apiUpd.call(api, c, id, d, ...a); };
+// Lite: say "Plus" on the Child choice, and start the Add box on a grown-up.
+const _settingsForm = settingsForm;
+settingsForm = (...a) => { const r = _settingsForm(...a); if (!isPlus()) { document.querySelectorAll('#sheetForm select option[value="Child"]').forEach(o => { o.textContent = 'Child (Plus)'; });
+  const nr = document.querySelector('#sheetForm [name=newr]'); if (nr && nr.value === 'Child') nr.value = S.members.some(m => m.role === 'Husband') ? 'Wife' : 'Husband';
+  document.querySelectorAll('#sheetForm select[name^="mr_"]').forEach(sel => { const was = sel.value; sel.addEventListener('change', () => { if (sel.value === 'Child' && was !== 'Child') { sel.value = was; toast('Children are part of Rumah Kita Plus', {icon: 'info', action: {label: 'See Plus', fn: () => plusSheet('kids')}}); } }); }); }
+ return r; };
 // Private views of money ("Mine", spouse's shared) are Plus.
 document.addEventListener('click', e => { if (isPlus()) return; const t = e.target.closest('[data-scope],[data-plus]'); if (!t) return;
  if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
