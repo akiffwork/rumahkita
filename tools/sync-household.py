@@ -48,6 +48,7 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true; render(); }, 8000);\n"
         "  if (KITA) { kitaFind().then(r => { if (user !== u) return; if (r !== 'ok') { clearTimeout(timer); mode = 'nohome'; return render(); } listen(u); }); return; }\n"
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
+a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(...COLS.filter(kitaCol).map(c => FB.onSnapshot(P(c),", label='kid collections')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
 fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')

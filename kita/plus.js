@@ -6,7 +6,7 @@
    Plus: kids (view, points, rewards, pockets, wishes), my own money, house upkeep, tax receipts,
    price book, unlimited commitments and goals, a 30-day bin.
    Locks wrap the household app's own functions, so the household app itself needs no changes. */
-const LITE_BILLS = 5, LITE_GOALS = 1, LITE_ADULTS = 2;
+const PLUS_SIGNINS = 12, LITE_BILLS = 5, LITE_GOALS = 1, LITE_ADULTS = 2;
 const isPlus = () => !KITA || !!(hhDoc && hhDoc.plan === 'plus');
 function binDays(){ return isPlus() ? 30 : 7; }
 const PLUS = {
@@ -77,11 +77,14 @@ addMember = f => { if (!isPlus() && f && f.newm && f.newm.value.trim()) { const 
 // One gate for every way a child could be added (Add, role dropdown, "add me", Save): the data layer.
 const kidBlocked = (d, prev) => !isPlus() && d && d.role === 'Child' && !d.ex && !(prev && prev.role === 'Child');
 const _apiAdd = api.add, _apiUpd = api.upd;
-api.add = (c, d, ...a) => { if (c === 'members' && kidBlocked(d)) { setTimeout(() => plusSheet('kids'), 150); return Promise.resolve(false); } return _apiAdd.call(api, c, d, ...a); };
-api.upd = (c, id, d, ...a) => { if (c === 'members' && kidBlocked(d, byId('members', id))) { const {role, ...rest} = d; setTimeout(() => plusSheet('kids'), 150); return Object.keys(rest).length ? _apiUpd.call(api, c, id, rest, ...a) : Promise.resolve(false); } return _apiUpd.call(api, c, id, d, ...a); };
+api.add = (c, d, ...a) => { if (c === 'members' && kidBlocked(d)) { setTimeout(() => plusSheet('kids'), 150); return Promise.resolve(false); } if (c === 'members') kitaSyncKids(); return _apiAdd.call(api, c, d, ...a); };
+api.upd = (c, id, d, ...a) => { if (c === 'members') kitaSyncKids(); if (c === 'members' && kidBlocked(d, byId('members', id))) { const {role, ...rest} = d; setTimeout(() => plusSheet('kids'), 150); return Object.keys(rest).length ? _apiUpd.call(api, c, id, rest, ...a) : Promise.resolve(false); } return _apiUpd.call(api, c, id, d, ...a); };
+const _apiDel = api.del; api.del = (c, ...a) => { if (c === 'members') kitaSyncKids(); return _apiDel.call(api, c, ...a); };
 // Lite: say "Plus" on the Child choice, and start the Add box on a grown-up.
 const _settingsForm = settingsForm;
-settingsForm = (...a) => { const r = _settingsForm(...a); if (!isPlus()) { document.querySelectorAll('#sheetForm select option[value="Child"]').forEach(o => { o.textContent = 'Child (Plus)'; });
+settingsForm = (...a) => { const r = _settingsForm(...a);
+ if (KITA && isPlus() && hhIsAdmin()) S.members.filter(m => m.role === 'Child').forEach(m => { const el = document.querySelector('#sheetForm [name="me_' + m.id + '"]'); if (el) { el.hidden = false; el.placeholder = 'Their own Google email (optional, for their own phone)'; } });
+ if (!isPlus()) { document.querySelectorAll('#sheetForm select option[value="Child"]').forEach(o => { o.textContent = 'Child (Plus)'; });
   const nr = document.querySelector('#sheetForm [name=newr]'); if (nr && nr.value === 'Child') nr.value = S.members.some(m => m.role === 'Husband') ? 'Wife' : 'Husband';
   document.querySelectorAll('#sheetForm select[name^="mr_"]').forEach(sel => { const was = sel.value; sel.addEventListener('change', () => { if (sel.value === 'Child' && was !== 'Child') { sel.value = was; toast('Children are part of Rumah Kita Plus', {icon: 'info', action: {label: 'See Plus', fn: () => plusSheet('kids')}}); } }); }); }
  return r; };

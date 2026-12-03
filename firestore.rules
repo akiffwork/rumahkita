@@ -6,6 +6,7 @@ rules_version = '2';
 //     owner   = the invited person. Adds/removes anyone, makes co-admins.
 //     admins  = owner + co-admins. Add/remove plain members.
 //     members = everyone who may sign in (Lite 2, Plus 12). Members cannot add anyone.
+//     kids    = members who are children on their own account (Plus only). They see only the kids view's data.
 //     plan    = 'lite' or 'plus'. Only Rumah Kita admins and the payment server change it.
 //     plusUntil = paid-up date, written only by the payment server.
 //   payments/{id}                       server only (no rule = no access).
@@ -18,6 +19,11 @@ service cloud.firestore {
       && em() in get(/databases/$(database)/documents/rumahConfig/admins).data.emails; }
     function hh(h) { return get(/databases/$(database)/documents/households/$(h)).data; }
     function inHH(h) { return signedIn() && exists(/databases/$(database)/documents/households/$(h)) && em() in hh(h).members; }
+    function isKid(h) { return em() in hh(h).get('kids', []); }
+    // A child's own account: Plus only, and only what the kids view uses.
+    function kidRead(h, col) { return hh(h).plan == 'plus' && col in ['members', 'chores', 'settings', 'notes', 'rewards', 'redeems', 'wishes', 'events', 'meals', 'lists']; }
+    function kidWrite(h, col) { return hh(h).plan == 'plus' && col in ['chores', 'notes', 'wishes', 'redeems', 'trash']; }
+    function shrinks(k) { return request.resource.data.get(k, []).size() < resource.data.get(k, []).size(); }
 
     match /rumahConfig/admins {
       allow get: if signedIn() && em() in resource.data.emails;
@@ -41,7 +47,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'owner', 'admins', 'members', 'plan', 'at'])
         && request.resource.data.owner == em() && request.resource.data.admins == [em()]
         && request.resource.data.members == [em()] && request.resource.data.plan == 'lite';
-      // Owner: anything except owner and plan. Co-admin: name and plain members only.
+      // Owner: anything except owner and plan. Co-admin: name, plain members and kids only.
+      // Over the cap (e.g. Plus ran out) people can still be removed. Kids are never admins, and only Plus adds kids.
       // Always: the owner stays in, every admin is a member, the plan only changes on the server.
       allow update: if inHH(h)
         && request.resource.data.owner == resource.data.owner
@@ -49,11 +56,15 @@ service cloud.firestore {
         && request.resource.data.get('plusUntil', null) == resource.data.get('plusUntil', null)
         && request.resource.data.owner in request.resource.data.admins
         && request.resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0
-        && request.resource.data.members.size() <= (resource.data.plan == 'plus' ? 12 : 2)
+        && (request.resource.data.members.size() <= (resource.data.plan == 'plus' ? 12 : 2) || shrinks('members'))
+        && request.resource.data.get('kids', []).toSet().difference(request.resource.data.members.toSet()).size() == 0
+        && request.resource.data.get('kids', []).toSet().intersection(request.resource.data.admins.toSet()).size() == 0
+        && (resource.data.plan == 'plus' || request.resource.data.get('kids', []).size() == 0 || shrinks('kids')
+            || request.resource.data.get('kids', []) == resource.data.get('kids', []))
         && (
           em() == resource.data.owner
           || (em() in resource.data.admins
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members', 'kids'])
               && resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0)
         );
       // Rumah Kita admins switch a home between Lite and Plus (later: the payment server does this).
@@ -65,7 +76,8 @@ service cloud.firestore {
         allow read, write: if inHH(h) && em() == email;
       }
       match /{col}/{document=**} {
-        allow read, write: if inHH(h) && col != 'people';
+        allow read: if inHH(h) && col != 'people' && (!isKid(h) || kidRead(h, col));
+        allow write: if inHH(h) && col != 'people' && (!isKid(h) || kidWrite(h, col));
       }
     }
   }
