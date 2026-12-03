@@ -76,6 +76,9 @@ import hashlib
 kh = hashlib.sha1(''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(here, 'kita')))).encode()).hexdigest()[:6]
 w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}-{kh}';", w)
 w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
+# GitHub Pages lets browsers keep files for 10 minutes; ask the server each time (a cheap 304 when unchanged)
+# so a fix reaches phones on the next open, not 10 minutes later.
+w = sub(w, "e.respondWith(fetch(req).then(r =>", "e.respondWith(fetch(req, {cache: 'no-cache'}).then(r =>", label='sw no-cache')
 wr('sw.js', w)
 
 base = subprocess.run(['git', '-C', src, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
