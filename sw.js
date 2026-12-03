@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(req.url); if (!cacheable(u) || u.pathname.includes('/__/')) return;
   if (u.origin === location.origin) {
     // Network first so updates show straight away; cached copy when offline.
-    e.respondWith(fetch(req).then(r => { if (r.ok) { const cp = r.clone(); caches.open(V).then(c => c.put(req, cp)); } return r; })
+    e.respondWith(fetch(req, {cache: 'no-cache'}).then(r => { if (r.ok) { const cp = r.clone(); caches.open(V).then(c => c.put(req, cp)); } return r; })
       .catch(() => caches.match(req, {ignoreSearch: true}).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))));
   } else {
     // Libraries and fonts never change at a fixed version: cache first.
