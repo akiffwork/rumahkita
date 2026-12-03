@@ -1,0 +1,65 @@
+rules_version = '2';
+// Rumah Kita: many families, each in its own household.
+//   rumahConfig/admins {emails: [...]}  Rumah Kita admins (set once in the Firebase console, never by the app).
+//   invites/{email}                     an email a Rumah Kita admin invited; it may start one household.
+//   households/{ownerEmail}             {name, owner, admins, members, plan, at}
+//     owner   = the invited person. Adds/removes anyone, makes co-admins.
+//     admins  = owner + co-admins. Add/remove plain members.
+//     members = everyone who may sign in. Members cannot add anyone.
+//   households/{h}/people/{email}/...   private to that one person (income, private money, payment inbox).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function em() { return request.auth.token.email.lower(); }
+    function kitaAdmin() { return signedIn() && exists(/databases/$(database)/documents/rumahConfig/admins)
+      && em() in get(/databases/$(database)/documents/rumahConfig/admins).data.emails; }
+    function hh(h) { return get(/databases/$(database)/documents/households/$(h)).data; }
+    function inHH(h) { return signedIn() && exists(/databases/$(database)/documents/households/$(h)) && em() in hh(h).members; }
+
+    match /rumahConfig/admins {
+      allow get: if signedIn() && em() in resource.data.emails;
+      allow list, write: if false;
+    }
+
+    match /invites/{email} {
+      allow get: if signedIn() && (em() == email || kitaAdmin());
+      allow list: if kitaAdmin();
+      allow create, update: if kitaAdmin() && email == email.lower()
+        && request.resource.data.keys().hasOnly(['by', 'at', 'note']) && request.resource.data.by == em();
+      allow delete: if kitaAdmin();
+    }
+
+    match /households/{h} {
+      allow get: if inHH(h);
+      allow list: if signedIn() && em() in resource.data.members;
+      // The invited person (or a Rumah Kita admin) starts their own household, keyed by their email.
+      allow create: if signedIn() && h == em()
+        && (exists(/databases/$(database)/documents/invites/$(em())) || kitaAdmin())
+        && request.resource.data.keys().hasOnly(['name', 'owner', 'admins', 'members', 'plan', 'at'])
+        && request.resource.data.owner == em() && request.resource.data.admins == [em()]
+        && request.resource.data.members == [em()] && request.resource.data.plan == 'lite';
+      // Owner: anything except owner and plan. Co-admin: name and plain members only.
+      // Always: the owner stays in, every admin is a member, the plan only changes on the server.
+      allow update: if inHH(h)
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.plan == resource.data.plan
+        && request.resource.data.owner in request.resource.data.admins
+        && request.resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0
+        && request.resource.data.members.size() <= 12
+        && (
+          em() == resource.data.owner
+          || (em() in resource.data.admins
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members'])
+              && resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0)
+        );
+      allow delete: if false;
+
+      match /people/{email}/{document=**} {
+        allow read, write: if inHH(h) && em() == email;
+      }
+      match /{col}/{document=**} {
+        allow read, write: if inHH(h) && col != 'people';
+      }
+    }
+  }
+}

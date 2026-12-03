@@ -1,8 +1,8 @@
-// Offline support: the app files are cached on the phone. Family data is kept on the phone and synced with Google Drive by the app.
-const V = 'rk-v1';
-const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon.svg', './icons/favicon-32.png', './favicon.ico'];
+// Offline support: the app files are cached on the phone. Household data syncs through Firestore's own offline cache.
+const V = 'rk-v69';
+const SHELL = ['./', './index.html', './style.css', './app.js', './avatars.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon.svg', './icons/favicon-32.png', './favicon.ico'];
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
-const CDN = [];
+const CDN = [FB + 'firebase-app.js', FB + 'firebase-auth.js', FB + 'firebase-firestore.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(async c => { await c.addAll(SHELL); await Promise.all(CDN.map(u => c.add(u).catch(() => {}))); }).then(() => self.skipWaiting()));

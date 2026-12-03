@@ -1,0 +1,7 @@
+rules_version = '2';
+// Photos still live in Firestore for now. Storage opens when photos move here.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}
