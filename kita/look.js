@@ -11,3 +11,9 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-sche
  if (v === 'bata') delete document.documentElement.dataset.scheme; else document.documentElement.dataset.scheme = v;
  document.querySelectorAll('[data-scheme]').forEach(x => x.classList.toggle('on', x.dataset.scheme === v)); applyTheme(); render(); });
 
+
+// Some phones (seen on a Nothing Phone 2, in Chrome and installed) never switch page on same-page links like
+// href="#chores". Handle those links ourselves so the tabs and "All" links work everywhere.
+document.addEventListener('click', e => { if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey) return;
+ const a = e.target.closest('a[href^="#"]'); if (!a) return; const h = a.getAttribute('href'); if (h.length < 2) return;
+ e.preventDefault(); if (location.hash !== h) { try { history.pushState(null, '', h); } catch(er) { location.hash = h; return; } } route(); });
