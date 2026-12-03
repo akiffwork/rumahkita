@@ -61,6 +61,13 @@ await t('Ana removes co-admin Bob entirely', assertSucceeds(updateDoc(H, { membe
 await t('Admin removes invite', assertSucceeds(deleteDoc(doc(as(SUPER), 'invites', ANA))));
 await t('Ana household still works after invite removed', assertSucceeds(getDoc(H)));
 
+await t("admin lists all households", assertSucceeds(getDocs(collection(as(SUPER), "households"))));
+await t("member cannot list all households", assertFails(getDocs(collection(as(ANA), "households"))));
+await t("admin switches Ana to Plus", assertSucceeds(updateDoc(doc(as(SUPER), "households", ANA), { plan: "plus" })));
+await t("admin cannot set an unknown plan", assertFails(updateDoc(doc(as(SUPER), "households", ANA), { plan: "gold" })));
+await t("admin cannot change members of other homes", assertFails(updateDoc(doc(as(SUPER), "households", ANA), { members: arrayUnion(EVE) })));
+await t("owner still cannot change plan", assertFails(updateDoc(H, { plan: "lite" })));
+
 await env.cleanup();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

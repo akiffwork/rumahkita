@@ -1,0 +1,16 @@
+
+/* Lite and Plus */
+.plustag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,var(--pandan),var(--mango));padding:3px 9px 3px 7px;border-radius:999px;vertical-align:middle}
+.pluswall{text-align:left}
+.pluswall h3{margin:10px 0 4px}
+.pluswall .btn{margin-top:6px}
+.pluswall.flat{background:none;box-shadow:none;padding:0 0 6px}
+.plusmini{display:flex;gap:12px;align-items:center;cursor:pointer}
+.plusmini .plustag{flex:none}
+.pdot{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--mango);background:color-mix(in srgb,var(--mango) 16%,transparent)}
+.price{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 6px}
+.price>div{border:1.5px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:2px}
+.price>div.best{border-color:var(--mango);background:color-mix(in srgb,var(--mango) 10%,transparent)}
+.price b{font-size:20px}
+.price span{font-size:12px;color:var(--muted)}
+nav .lockp::after{content:'';position:absolute;top:6px;right:calc(50% - 18px);width:7px;height:7px;border-radius:50%;background:var(--mango)}

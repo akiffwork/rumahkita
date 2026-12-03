@@ -39,7 +39,8 @@ a = sub(a, "<button class=\"link\" data-act=\"payalerts\">Auto-log</button>", "'
 a = sub(a, " '<label>Auto-log payments</label>", " (PAYLOG ? '<label>Auto-log payments</label>", label='autolog me')
 a = sub(a, "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' +", "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' : '') +", label='autolog me end')
 # Household sheet: who can sign in + invites
-a = sub(a, " '<label>Try it out</label>", " kitaSection() +\n '<label>Try it out</label>", label='settings hook')
+a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
+a = sub(a, "Date.now() - 30*864e5", "Date.now() - binDays()*864e5", label='bin days')
 # Screens
 a = sub(a, " else if (mode === 'denied')", " else if (mode === 'nohome') body = kitaNoHome();\n else if (mode === 'denied')", label='render hook')
 # Boot: find the family's household first, then listen to it
@@ -48,15 +49,15 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  if (KITA) { kitaFind().then(r => { if (user !== u) return; if (r !== 'ok') { clearTimeout(timer); mode = 'nohome'; return render(); } listen(u); }); return; }\n"
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
-fam = open(os.path.join(here, 'kita', 'families.js'), encoding='utf-8').read()
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
 wr('app.js', a)
 
 # ---------- other files ----------
-for f in ('avatars.js', 'style.css'):
-    wr(f, rd(f))
+wr('avatars.js', rd('avatars.js'))
+wr('style.css', rd('style.css') + '\n' + open(os.path.join(here, 'kita', 'kita.css'), encoding='utf-8').read())
 
 i = rd('index.html')
 i = re.sub(r'<title>.*?</title>', '<title>Rumah Kita</title>', i)
