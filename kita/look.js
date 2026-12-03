@@ -6,10 +6,11 @@ function schemePref(){ try { const s = localStorage.getItem('rk:scheme'); return
 function kitaHeadColor(dark){ const s = schemes().find(x => x[0] === schemePref()) || schemes()[0]; return dark ? s[3] : s[2]; }
 function kitaSchemeRow(){ const cur = schemePref();
  return '<label>Colour</label><div class="chips" style="margin-bottom:0">' + schemes().map(([v, l, c]) => '<button type="button" class="chip' + (cur === v ? ' on' : '') + '" data-scheme="' + v + '"><span class="swatch" style="background:' + c + '"></span>' + l + '</button>').join('') + '</div><p class="note">Saved on this phone only.</p>'; }
-document.addEventListener('click', e => { const b = e.target.closest('[data-scheme]'); if (!b) return; e.preventDefault(); const v = b.dataset.scheme;
+// Only the colour buttons: <html data-scheme> holds the current scheme, so a bare [data-scheme] would match every tap.
+document.addEventListener('click', e => { const b = e.target.closest('button[data-scheme]'); if (!b) return; e.preventDefault(); const v = b.dataset.scheme;
  try { localStorage.setItem('rk:scheme', v); } catch(er) {}
  if (v === 'bata') delete document.documentElement.dataset.scheme; else document.documentElement.dataset.scheme = v;
- document.querySelectorAll('[data-scheme]').forEach(x => x.classList.toggle('on', x.dataset.scheme === v)); applyTheme(); render(); });
+ document.querySelectorAll('button[data-scheme]').forEach(x => x.classList.toggle('on', x.dataset.scheme === v)); applyTheme(); render(); });
 
 
 // Some phones (seen on a Nothing Phone 2, in Chrome and installed) never switch page on same-page links like
