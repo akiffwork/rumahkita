@@ -28,10 +28,19 @@ copies the household app, renames its phone storage and caches (`rk:` / `rk-`), 
 `kita/families.js` (households, roles, invites) and `kita/plus.js` (Lite/Plus). `kita/BASE` records the household commit it came
 from. If the household app changed a spot the script hooks into, it stops and names it.
 
+## Payments (ToyyibPay)
+
+Owners and co-admins pay RM5 a month or RM49 a year from any Plus card. `functions/index.js` makes the
+ToyyibPay bill, checks the payment with ToyyibPay when it comes back, and sets `plan: 'plus'` and
+`plusUntil` on the household; a daily job moves lapsed homes back to Lite. `functions/.env` picks
+sandbox or live ToyyibPay. GitHub Actions (`.github/workflows/deploy.yml`) deploys the functions and
+`firestore.rules` on every change to main, using the repository secrets `FIREBASE_SERVICE_ACCOUNT`
+and `TOYYIBPAY_SECRET`.
+
 ## Not on yet
 
-Push notifications and payment auto-log need the server functions deployed to `dalamrumah`
-(`vapidKey` and `payLog` in `config.js`). Payments (ToyyibPay) come in a later step.
+Push notifications and payment auto-log need their server functions ported to `dalamrumah`
+(`vapidKey` and `payLog` in `config.js`).
 
 ## Lite and Plus
 

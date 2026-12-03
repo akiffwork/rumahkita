@@ -28,7 +28,7 @@ async function kitaFind(){ hhDoc = null; kitaSuper = false; kitaInvited = false;
 // Live copy of my household's access list; if I am removed, show the closed door.
 function kitaListen(unsubs){ if (!KITA || !HH) return;
  unsubs.push(FB.onSnapshot(FB.doc(fs, 'households', HH), s => { if (!s.exists()) return; hhDoc = s.data(); if (!(hhDoc.members || []).includes(em())) { kitaKeep(''); mode = 'denied'; } render(); }, e => { if (e.code === 'permission-denied') { kitaKeep(''); mode = 'denied'; render(); } }));
- kitaUnsubs = unsubs; kitaInvites_(); }
+ kitaUnsubs = unsubs; kitaInvites_(); kitaReturn(); }
 // Rumah Kita admins only: live list of invited families.
 function kitaInvites_(){ if (!kitaSuper || !kitaUnsubs || kitaInvL) return; kitaInvL = true;
  kitaUnsubs.push(FB.onSnapshot(FB.collection(fs, 'invites'), s => { kitaInvites = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, () => { kitaInvites = []; })); }

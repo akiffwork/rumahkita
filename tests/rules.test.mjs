@@ -68,6 +68,9 @@ await t("admin cannot set an unknown plan", assertFails(updateDoc(doc(as(SUPER),
 await t("admin cannot change members of other homes", assertFails(updateDoc(doc(as(SUPER), "households", ANA), { members: arrayUnion(EVE) })));
 await t("owner still cannot change plan", assertFails(updateDoc(H, { plan: "lite" })));
 
+await t("owner cannot set her own paid date", assertFails(updateDoc(H, { plusUntil: new Date(2030, 0, 1) })));
+await t("nobody reads payments", assertFails(getDoc(doc(as(ANA), "payments", "x"))));
+
 await env.cleanup();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -346,3 +346,7 @@ body.kid .chips:has([data-who]){display:none}
 .price b{font-size:20px}
 .price span{font-size:12px;color:var(--muted)}
 nav .lockp::after{content:'';position:absolute;top:6px;right:calc(50% - 18px);width:7px;height:7px;border-radius:50%;background:var(--mango)}
+.pbuy{border:1.5px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:2px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pbuy.best{border-color:var(--mango);background:color-mix(in srgb,var(--mango) 10%,transparent)}
+.pbuy b{font-size:20px}.pbuy span{font-size:12px;color:var(--muted)}
+.pbuy:disabled{opacity:.6}

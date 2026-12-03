@@ -1513,7 +1513,7 @@ async function kitaFind(){ hhDoc = null; kitaSuper = false; kitaInvited = false;
 // Live copy of my household's access list; if I am removed, show the closed door.
 function kitaListen(unsubs){ if (!KITA || !HH) return;
  unsubs.push(FB.onSnapshot(FB.doc(fs, 'households', HH), s => { if (!s.exists()) return; hhDoc = s.data(); if (!(hhDoc.members || []).includes(em())) { kitaKeep(''); mode = 'denied'; } render(); }, e => { if (e.code === 'permission-denied') { kitaKeep(''); mode = 'denied'; render(); } }));
- kitaUnsubs = unsubs; kitaInvites_(); }
+ kitaUnsubs = unsubs; kitaInvites_(); kitaReturn(); }
 // Rumah Kita admins only: live list of invited families.
 function kitaInvites_(){ if (!kitaSuper || !kitaUnsubs || kitaInvL) return; kitaInvL = true;
  kitaUnsubs.push(FB.onSnapshot(FB.collection(fs, 'invites'), s => { kitaInvites = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, () => { kitaInvites = []; })); }
@@ -1594,7 +1594,26 @@ function plusSheet(key){ const main = PLUS[key];
  openSheet({title: 'Rumah Kita Plus', body:
   (main ? '<div class="pluswall flat">' + plusTag + '<h3>' + esc(main[0]) + '</h3><p class="note">' + esc(main[1]) + '</p></div>' : '') +
   '<label>Everything in Plus</label>' + [...new Set([key, ...PLUS_ALL])].filter(k => PLUS[k] && k !== key).map(k => '<div class="row" style="padding:8px 0"><span class="pdot">' + PLUS_I + '</span><div class="main"><div class="t">' + esc(PLUS[k][0]) + '</div><div class="m">' + esc(PLUS[k][1]) + '</div></div></div>').join('') +
-  '<p class="note">One plan for the whole home. Nothing you saved is lost on Lite. To upgrade, message the person who invited you to Rumah Kita.</p>' }); }
+  (hhIsAdmin() ? '<div class="price"><button type="button" class="pbuy" data-buy="month"><b>RM 5</b><span>a month</span></button><button type="button" class="pbuy best" data-buy="year"><b>RM 49</b><span>a year, 2 months free</span></button></div><p class="note">One plan for the whole home. Pay by FPX online banking or card through ToyyibPay. Nothing you saved is lost if you go back to Lite.</p>'
+   : '<p class="note">One plan for the whole home, RM 5 a month or RM 49 a year. Ask ' + esc(kitaOwnerName()) + ' to upgrade under Household. Nothing you saved is lost on Lite.</p>') }); }
+const kitaOwnerName = () => { const m = hhDoc && S.members.find(x => (x.email || '').toLowerCase() === hhDoc.owner); return m ? m.name : (hhDoc ? hhDoc.owner : 'the owner'); };
+const plusUntilTxt = () => hhDoc && hhDoc.plusUntil && hhDoc.plusUntil.toDate ? hhDoc.plusUntil.toDate().toLocaleDateString('en-MY', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+
+// Paying: ToyyibPay bill made on our server, then off to ToyyibPay's page and back with ?paid=<payment id>.
+let fnMod = null;
+async function kitaFn(name, data){ if (!fnMod) fnMod = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js');
+ return (await fnMod.httpsCallable(fnMod.getFunctions(fbApp, 'asia-southeast1'), name)(data)).data; }
+async function plusBuy(term){ if (!hhDoc || !navigator.onLine) return toast('Go online to pay', {icon: 'info'}); const t = toast('Opening ToyyibPay…', {icon: 'busy', ms: 0});
+ try { const r = await kitaFn('plusCheckout', {term, household: HH}); t.update('Taking you to ToyyibPay…', {icon: 'busy', ms: 0}); location.href = r.url; }
+ catch(e) { t.update(e.message && !/internal/i.test(e.message) ? e.message : 'Could not start the payment. Try again in a minute.', {icon: 'err', ms: 6000}); } }
+document.addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (!b) return; e.preventDefault(); b.disabled = true; plusBuy(b.dataset.buy); });
+let paidChecked = false;
+async function kitaReturn(){ const q = new URLSearchParams(location.search), id = q.get('paid'); if (!id || paidChecked) return; paidChecked = true;
+ history.replaceState(null, '', location.pathname + location.hash);
+ if (q.get('status_id') && q.get('status_id') !== '1') return toast('The payment did not go through. Nothing was charged.', {icon: 'info', ms: 7000});
+ const t = toast('Checking your payment…', {icon: 'busy', ms: 0});
+ for (let i = 0; i < 5; i++) { try { const r = await kitaFn('plusCheck', {id}); if (r.result === 'paid' || r.result === 'already') return t.update('Terima kasih! Plus is on for your whole home.', {icon: 'party', ms: 7000}); } catch(e) {} await new Promise(ok => setTimeout(ok, 3000)); }
+ t.update('Payment is still being confirmed. Plus turns on by itself once ToyyibPay confirms it.', {icon: 'info', ms: 8000}); }
 
 // Views: show what the feature does instead of the feature.
 const _vHouse = vHouse, _vTax = vTax, _vWishes = vWishes, _vRewards = vRewards, _vPockets = vPockets;
@@ -1624,7 +1643,7 @@ document.addEventListener('click', e => { if (isPlus()) return; const t = e.targ
  if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
  if (t.dataset.scope !== 'home') { e.preventDefault(); e.stopImmediatePropagation(); plusSheet('mine'); } }, true);
 
-function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? '' : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
+function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>' : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
 
 // Rumah Kita admins: every household and its plan.
 let kitaHHs = [], kitaHHL = false;
@@ -1633,6 +1652,7 @@ function kitaHouseholds_(){ if (!kitaSuper || !kitaUnsubs || kitaHHL) return; ki
 function kitaPlansSection(){ if (!KITA || !kitaSuper) return ''; kitaHouseholds_();
  return '<label>Households and plans</label><p class="note" style="margin-top:0">Only Rumah Kita admins see this. Tap to switch a home between Lite and Plus.</p>'
   + kitaHHs.map(x => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + esc(x.name || x.id) + '</div><div class="m">' + esc(x.owner) + ' · ' + (x.members || []).length + ' signed in</div></div><button type="button" class="chip' + (x.plan === 'plus' ? ' on' : '') + '" data-kplan="' + esc(x.id) + '">' + (x.plan === 'plus' ? 'Plus' : 'Lite') + '</button></div>').join(''); }
+document.addEventListener('click', e => { if (e.target.closest('[data-renew]')) { e.preventDefault(); closeSheet(); setTimeout(() => openSheet({title: 'Renew Plus', body: '<p class="note">Paid until ' + esc(plusUntilTxt()) + '. More time is added after that date.</p><div class="price"><button type="button" class="pbuy" data-buy="month"><b>RM 5</b><span>1 more month</span></button><button type="button" class="pbuy best" data-buy="year"><b>RM 49</b><span>1 more year</span></button></div>'}), 60); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-kplan]'); if (!b) return; e.preventDefault(); const x = kitaHHs.find(h => h.id === b.dataset.kplan); if (!x) return; const plan = x.plan === 'plus' ? 'lite' : 'plus';
  FB.updateDoc(FB.doc(fs, 'households', x.id), {plan}).then(() => { toast((x.name || x.id) + ' is on ' + (plan === 'plus' ? 'Plus' : 'Lite') + ' now', {icon: 'ok'}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'})); });
 
