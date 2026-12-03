@@ -22,7 +22,8 @@ const cfg = () => ({
 
 async function tp(path, fields){ const c = cfg();
   const r = await fetch(c.base + '/index.php/api/' + path, { method: 'POST', body: new URLSearchParams({ userSecretKey: c.secret, ...fields }) });
-  const t = await r.text(); try { return JSON.parse(t); } catch (e) { throw new Error('ToyyibPay said: ' + t.slice(0, 200)); } }
+  const t = await r.text(); try { return JSON.parse(t); } catch (e) { console.error('ToyyibPay', path, r.status, t.slice(0, 300));
+    throw new functions.https.HttpsError('unavailable', 'Could not start the payment (ToyyibPay: ' + (t.trim().slice(0, 120) || 'HTTP ' + r.status) + ').'); } }
 
 function addMonths(fromMs, n){ const d = new Date(fromMs); const day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
   const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); return d.getTime(); }
@@ -48,7 +49,8 @@ exports.plusCheckout = functions.region(REGION).https.onCall(async (data, ctx) =
     billExternalReferenceNo: ref.id, billPaymentChannel: '2',
   });
   const code = Array.isArray(res) && res[0] && res[0].BillCode;
-  if (!code) throw new functions.https.HttpsError('unavailable', 'Could not start the payment. Try again in a minute.');
+  if (!code) { console.error('createBill', JSON.stringify(res).slice(0, 300));
+    throw new functions.https.HttpsError('unavailable', 'Could not start the payment (ToyyibPay: ' + JSON.stringify(res).slice(0, 120) + ').'); }
   await ref.set({ household: hid, term, sen: price.sen, billCode: code, by: email, status: 'pending', at: FieldValue.serverTimestamp() });
   return { url: c.base + '/' + code, id: ref.id };
 });
