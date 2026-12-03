@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Rebuild Rumah Kita's app from the family household app (github.com/akiffwork/household).
+
+Usage: python3 tools/sync-household.py <path to household checkout>
+
+Copies app.js, avatars.js, style.css, index.html and sw.js, renames storage keys and caches so the
+two apps never clash on one phone, adds small hooks, and inserts kita/families.js (households, roles,
+invites). Every replacement must match: if the household app changed a spot, the script stops and
+says which one, so it can be fixed by hand. Records the household commit in kita/BASE.
+"""
+import os, re, subprocess, sys
+
+src = sys.argv[1] if len(sys.argv) > 1 else '../household'
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+rd = lambda p: open(os.path.join(src, p), encoding='utf-8').read()
+wr = lambda p, s: open(os.path.join(here, p), 'w', encoding='utf-8').write(s)
+
+
+def sub(s, old, new, count=1, label=''):
+    n = s.count(old)
+    if (count == 'all' and n == 0) or (count != 'all' and n != count):
+        sys.exit(f'sync: expected {count} of [{label or old[:60]}], found {n}')
+    return s.replace(old, new)
+
+
+# ---------- app.js ----------
+a = rd('app.js')
+a = sub(a, "import { firebaseConfig, HOUSEHOLD, googleClientId, vapidKey } from './config.js';",
+        "import * as CFG from './config.js';\nconst { firebaseConfig, HOUSEHOLD, googleClientId, vapidKey } = CFG;\nconst PAYLOG = CFG.payLog !== false;", label='import')
+a = sub(a, "'households', HOUSEHOLD", "'households', HH", 'all')
+a = sub(a, "const P = c =>", "let HH = HOUSEHOLD; // Rumah Kita: set to the signed-in family's household\nconst P = c =>")
+# storage keys and pin salt: rumah: -> rk:, rumah-demo: -> rk-demo:
+a = re.sub(r"(['\"])rumah:", r"\1rk:", a)
+a = re.sub(r"(['\"])rumah-demo:", r"\1rk-demo:", a)
+a = a.replace("'rumah-pin:", "'rk-pin:")
+a = sub(a, "https://asia-southeast1-snagwise.cloudfunctions.net/payIn", "https://asia-southeast1-' + firebaseConfig.projectId + '.cloudfunctions.net/payIn", label='payIn url')
+# Auto-log needs the server functions; hide it until they are deployed (config payLog).
+a = sub(a, "<button class=\"link\" data-act=\"payalerts\">Auto-log</button>", "'+(PAYLOG ? '<button class=\"link\" data-act=\"payalerts\">Auto-log</button>' : '')+'", label='autolog link')
+a = sub(a, " '<label>Auto-log payments</label>", " (PAYLOG ? '<label>Auto-log payments</label>", label='autolog me')
+a = sub(a, "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' +", "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' : '') +", label='autolog me end')
+# Household sheet: who can sign in + invites
+a = sub(a, " '<label>Try it out</label>", " kitaSection() +\n '<label>Try it out</label>", label='settings hook')
+# Screens
+a = sub(a, " else if (mode === 'denied')", " else if (mode === 'nohome') body = kitaNoHome();\n else if (mode === 'denied')", label='render hook')
+# Boot: find the family's household first, then listen to it
+a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true; render(); }, 8000);\n",
+        "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true; render(); }, 8000);\n"
+        "  if (KITA) { kitaFind().then(r => { if (user !== u) return; if (r !== 'ok') { clearTimeout(timer); mode = 'nohome'; return render(); } listen(u); }); return; }\n"
+        "  listen(u);\n });\n function listen(u){\n", label='boot split')
+a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
+fam = open(os.path.join(here, 'kita', 'families.js'), encoding='utf-8').read()
+a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
+a = sub(a, "rumah-chores", "rk-chores", 'all')
+a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
+wr('app.js', a)
+
+# ---------- other files ----------
+for f in ('avatars.js', 'style.css'):
+    wr(f, rd(f))
+
+i = rd('index.html')
+i = re.sub(r'<title>.*?</title>', '<title>Rumah Kita</title>', i)
+i = re.sub(r'<meta name="description" content=".*?">', '<meta name="description" content="Chores, money, plans and groceries for your whole family, on every phone.">', i)
+i = sub(i, "localStorage.getItem('rumah:theme')", "localStorage.getItem('rk:theme')")
+i = sub(i, 'content="Rumah">', 'content="Rumah Kita">', label='apple title')
+wr('index.html', i)
+
+w = rd('sw.js')
+w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}';", w)
+w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
+wr('sw.js', w)
+
+base = subprocess.run(['git', '-C', src, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
+wr('kita/BASE', base + '\n')
+print('synced from household', base)
