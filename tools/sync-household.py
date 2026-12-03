@@ -71,7 +71,10 @@ i = sub(i, 'content="Rumah">', 'content="Rumah Kita">', label='apple title')
 wr('index.html', i)
 
 w = rd('sw.js')
-w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}';", w)
+# The cache name also changes when anything in kita/ changes, so phones pick up Rumah Kita-only updates.
+import hashlib
+kh = hashlib.sha1(''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(here, 'kita')))).encode()).hexdigest()[:6]
+w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}-{kh}';", w)
 w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
 wr('sw.js', w)
 
