@@ -87,7 +87,14 @@ const KID_COLS = ['members','chores','settings','notes','rewards','redeems','wis
 const kitaCol = c => !kitaKid() || KID_COLS.includes(c);
 const kitaKid = () => KITA && !!hhDoc && (hhDoc.kids || []).includes(em());
 const _kitaRender = render;
-render = (...a) => { if (kitaKid()) { const m = S.members.find(x => (x.email || '').toLowerCase() === em()); kidId = m ? m.id : ''; } return _kitaRender(...a); };
+render = (...a) => { if (kitaKid()) { const m = S.members.find(x => (x.email || '').toLowerCase() === em()); kidId = m ? m.id : ''; }
+ try { return _kitaRender(...a); } catch(e) { kitaOops(e, 'page ' + ((typeof ui !== 'undefined' && ui.tab) || '')); } };
+// If something breaks, say so on screen (once per message) so families can send us a screenshot.
+const kitaOopsSeen = new Set();
+function kitaOops(e, where){ const msg = String((e && (e.message || e.reason && e.reason.message || e.reason)) || e || 'error').slice(0, 140); console.error('Rumah Kita', where, e);
+ if (kitaOopsSeen.has(msg)) return; kitaOopsSeen.add(msg);
+ try { toast('Something went wrong (' + where + '): ' + msg + '. Please send a screenshot to Rumah Kita.', {icon: 'err', ms: 15000}); } catch(x) {} }
+window.addEventListener('error', e => { if (e && e.message && !/ResizeObserver|Script error/.test(e.message)) kitaOops(e.error || e.message, (e.filename || '').split('/').pop() + ':' + (e.lineno || '')); });
 const _exitKidForm = exitKidForm;
 exitKidForm = (...a) => kitaKid() ? openSheet({title: 'Sign out?', submit: 'Sign out', body: '<p class="note">You are signed in as ' + esc(em()) + '. Sign out to give this phone to someone else.</p>', onSubmit: () => { signOut(); }}) : _exitKidForm(...a);
 // Admins keep hhDoc.kids (and members) in step with the children's emails on their member cards.
