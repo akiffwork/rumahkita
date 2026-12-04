@@ -39,7 +39,7 @@ a = sub(a, "<button class=\"link\" data-act=\"payalerts\">Auto-log</button>", "'
 a = sub(a, " '<label>Auto-log payments</label>", " (PAYLOG ? '<label>Auto-log payments</label>", label='autolog me')
 a = sub(a, "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' +", "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' : '') +", label='autolog me end')
 # Household sheet: who can sign in + invites
-a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
+a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaTestRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
 a = sub(a, "Date.now() - 30*864e5", "Date.now() - binDays()*864e5", label='bin days')
 # Screens
 a = sub(a, " else if (mode === 'denied')", " else if (mode === 'nohome') body = kitaNoHome();\n else if (mode === 'denied')", label='render hook')
