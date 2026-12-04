@@ -106,3 +106,19 @@ document.addEventListener('click', e => { if (e.target.closest('[data-renew]')) 
 document.addEventListener('click', e => { const b = e.target.closest('[data-kplan]'); if (!b) return; e.preventDefault(); const x = kitaHHs.find(h => h.id === b.dataset.kplan); if (!x) return; const plan = x.plan === 'plus' ? 'lite' : 'plus';
  FB.updateDoc(FB.doc(fs, 'households', x.id), {plan}).then(() => { toast((x.name || x.id) + ' is on ' + (plan === 'plus' ? 'Plus' : 'Lite') + ' now', {icon: 'ok'}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'})); });
 
+
+// Rumah Kita admins only: test switches for their own home (Lite/Plus, and a kids view preview without the PIN).
+function kitaTestRow(){ if (!KITA || !kitaSuper || !hhDoc) return ''; const plus = hhDoc.plan === 'plus';
+ return '<label>Testing (only Rumah Kita admins see this)</label><div class="chips" style="margin-bottom:0">'
+  + '<button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button>'
+  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back.</p>'; }
+let kitaPreview = (() => { try { return sessionStorage.getItem('rk:kidPreview') === '1'; } catch(e) { return false; } })();
+const _exitKidFormT = exitKidForm;
+exitKidForm = (...a) => { if (!kitaPreview) return _exitKidFormT(...a); kitaPreview = false; try { sessionStorage.removeItem('rk:kidPreview'); localStorage.removeItem('rk:kid'); } catch(e) {} kidId = ''; render(); toast('Back to your own view.', {icon: 'ok'}); };
+document.addEventListener('click', async e => { const b = e.target.closest('button[data-ktest]'); if (!b || !kitaSuper) return; e.preventDefault(); const v = b.dataset.ktest;
+ if (v === 'lite' || v === 'plus') { if (hhDoc.plan === v) return; try { await FB.updateDoc(FB.doc(fs, 'households', HH), {plan: v}); toast('This home is on ' + (v === 'plus' ? 'Plus' : 'Lite') + ' now (test).', {icon: 'ok'}); setTimeout(settingsForm, 300); } catch(er) { toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'}); } return; }
+ let kid = S.members.find(m => m.role === 'Child');
+ if (!kid) { api.add('members', {name: 'Adik (test)', role: 'Child', color: COLORS[3 % COLORS.length], email: '', ex: true}); await new Promise(r => setTimeout(r, 400));
+  kid = S.members.find(m => m.role === 'Child'); if (!kid) return toast('Could not make a test child. Try again.', {icon: 'err'}); }
+ closeSheet(); kitaPreview = true; try { sessionStorage.setItem('rk:kidPreview', '1'); localStorage.setItem('rk:kid', kid.id); } catch(er) {} kidId = kid.id; ui.chore = 'list'; location.hash = 'home'; render();
+ toast('Kids view preview as ' + mName(kid.id) + '. Tap Exit to come back.', {icon: 'ok', ms: 6000}); });

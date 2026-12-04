@@ -39,7 +39,7 @@ a = sub(a, "<button class=\"link\" data-act=\"payalerts\">Auto-log</button>", "'
 a = sub(a, " '<label>Auto-log payments</label>", " (PAYLOG ? '<label>Auto-log payments</label>", label='autolog me')
 a = sub(a, "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' +", "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' : '') +", label='autolog me end')
 # Household sheet: who can sign in + invites
-a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
+a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaTestRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
 a = sub(a, "Date.now() - 30*864e5", "Date.now() - binDays()*864e5", label='bin days')
 # Screens
 a = sub(a, " else if (mode === 'denied')", " else if (mode === 'nohome') body = kitaNoHome();\n else if (mode === 'denied')", label='render hook')
@@ -56,6 +56,8 @@ a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
 a = sub(a, "if (m) m.content = dark ? '#7f4a37' : '#c97a5b'; }", "if (m) m.content = kitaHeadColor(dark); }", label='scheme head colour')
 a = sub(a, "Saved on this phone only.</p>' +", "Saved on this phone only.</p>' + kitaSchemeRow() +", label='scheme chips')
+# With nobody else in the home there is one "to" radio, and f.to is then that input, not a list.
+a = sub(a, "[...f.to]", "[...document.querySelectorAll('#sheetForm [name=to]')]", label='note to radios')
 wr('app.js', a)
 
 # ---------- other files ----------
@@ -76,6 +78,9 @@ import hashlib
 kh = hashlib.sha1(''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(here, 'kita')))).encode()).hexdigest()[:6]
 w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}-{kh}';", w)
 w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
+# GitHub Pages lets browsers keep files for 10 minutes; ask the server each time (a cheap 304 when unchanged)
+# so a fix reaches phones on the next open, not 10 minutes later.
+w = sub(w, "e.respondWith(fetch(req).then(r =>", "e.respondWith(fetch(req, {cache: 'no-cache'}).then(r =>", label='sw no-cache')
 wr('sw.js', w)
 
 base = subprocess.run(['git', '-C', src, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
