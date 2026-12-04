@@ -23,3 +23,8 @@ nav .lockp::after{content:'';position:absolute;top:6px;right:calc(50% - 18px);wi
 .chip .swatch{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
 :root[data-scheme=pandan]{--pandan:light-dark(#4f8a68,#8cc4a2);--pandanDeep:light-dark(#3c6f52,#5f9a78);--head:light-dark(#5e8f6f,#3d5e4a);--peach:light-dark(#b9d6bf,#7fb093);--glow:light-dark(rgba(200,235,205,.35),rgba(140,210,165,.15));--onP:light-dark(#ffffff,#14261c)}
 :root[data-scheme=laut]{--pandan:light-dark(#4f7fa6,#8fb7da);--pandanDeep:light-dark(#3c6588,#6496c0);--head:light-dark(#5b84a8,#3b5873);--peach:light-dark(#b8cfe3,#86a9c9);--glow:light-dark(rgba(200,222,245,.35),rgba(140,180,225,.15));--onP:light-dark(#ffffff,#13202c)}
+
+/* Place tag on selfie notes (kita/geo.js) */
+.ngeo{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nview .ngeo{font-size:13px;margin-top:8px}
+.ngeo-f{margin-top:4px}
