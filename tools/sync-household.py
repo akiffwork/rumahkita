@@ -56,6 +56,8 @@ a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
 a = sub(a, "if (m) m.content = dark ? '#7f4a37' : '#c97a5b'; }", "if (m) m.content = kitaHeadColor(dark); }", label='scheme head colour')
 a = sub(a, "Saved on this phone only.</p>' +", "Saved on this phone only.</p>' + kitaSchemeRow() +", label='scheme chips')
+# With nobody else in the home there is one "to" radio, and f.to is then that input, not a list.
+a = sub(a, "[...f.to]", "[...document.querySelectorAll('#sheetForm [name=to]')]", label='note to radios')
 wr('app.js', a)
 
 # ---------- other files ----------
