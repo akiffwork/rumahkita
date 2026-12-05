@@ -3,6 +3,7 @@
 //
 // Phone notifications (every family, Lite and Plus), same as the household app:
 //   choreAssigned  a chore given to someone (newFor) pushes to that person's phones.
+//   choreNudge     (1 pm, 8 pm) open chores due today or late push again to the person they are for.
 //   noteAdded      a new note pushes to the person it is for, or everyone else in the home.
 // Phones save their push token in households/<h>/tokens/<token> {member, email}.
 //
@@ -142,6 +143,35 @@ exports.choreAssigned = functions
     await Promise.all(res.responses.map((r, i) =>
       !r.success && DEAD.test((r.error && r.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
   });
+
+// Chore reminders (Akeep: chore notifications stay until done). At 1 pm and 8 pm Malaysia time, every chore given
+// to someone that is due today or late and not done pushes again to that person's phones. The tag chore-<id>
+// replaces the earlier notification for the same chore, so each chore shows once, and the app clears it when done.
+const myDate = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+exports.choreNudge = functions.region(REGION).pubsub.schedule('0 13,20 * * *').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
+  const t = myDate(); let sent = 0;
+  const homes = await db.collection('households').get();
+  for (const h of homes.docs) {
+    const base = `households/${h.id}`;
+    const [ch, tok, mem] = await Promise.all([db.collection(`${base}/chores`).get(), db.collection(`${base}/tokens`).get(), db.collection(`${base}/members`).get()]);
+    if (tok.empty || ch.empty) continue;
+    const names = Object.fromEntries(mem.docs.map(d => [d.id, d.data().name || '']));
+    const toks = {}; tok.docs.forEach(d => { const m = d.data().member; if (m) (toks[m] = toks[m] || []).push(d.id); });
+    for (const c of ch.docs) { const x = c.data();
+      if (!x.who || !toks[x.who] || (x.freq === 'once' && x.doneAt) || !x.due || x.due > t) continue;
+      const late = x.due < t, nm = names[x.who] || '';
+      const tokens = toks[x.who];
+      const res = await admin.messaging().sendEachForMulticast({ tokens,
+        data: { title: late ? `Chore still waiting: ${x.title || 'a chore'}` : `Chore for today: ${x.title || 'a chore'}`,
+          body: `${nm ? nm + ', tolong ' : 'Tolong '}siapkan ${(x.title || 'kerja ini').toLowerCase()}${late ? ' (lewat)' : ''}. Tick it done in Rumah Kita to clear this.`,
+          url: './#chores', tag: `chore-${c.id}` },
+        webpush: { headers: { Urgency: 'high', TTL: '21600' } } });
+      sent += res.successCount;
+      await Promise.all(res.responses.map((r, i) => !r.success && DEAD.test((r.error && r.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
+    }
+  }
+  console.log('choreNudge', t, sent);
+});
 
 // Sends a push when someone leaves a note. `to` is a member id, or '' for everyone except the writer.
 exports.noteAdded = functions
