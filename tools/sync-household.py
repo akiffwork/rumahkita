@@ -51,7 +51,7 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
 a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(...COLS.filter(kitaCol).map(c => FB.onSnapshot(P(c),", label='kid collections')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
-fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js', 'wish.js', 'install.js', 'autolog.js'))
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js', 'wish.js', 'install.js', 'autolog.js', 'chorenote.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
@@ -82,6 +82,10 @@ w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
 # GitHub Pages lets browsers keep files for 10 minutes; ask the server each time (a cheap 304 when unchanged)
 # so a fix reaches phones on the next open, not 10 minutes later.
 w = sub(w, "e.respondWith(fetch(req).then(r =>", "e.respondWith(fetch(req, {cache: 'no-cache'}).then(r =>", label='sw no-cache')
+# Chore pushes stay on the phone until the chore is done (kita/chorenote.js clears them): they need a tap
+# to go away, buzz again when repeated, and tapping one opens Chores without clearing it.
+w = sub(w, "  e.notification.close();\n", "  if (!/^chore-/.test(e.notification.tag || '')) e.notification.close();\n", label='sw chore click')
+w = sub(w, "tag: d.tag || 'rumah', data: {url: d.url || './#chores'}});", "tag: d.tag || 'rumah', data: {url: d.url || './#chores'}, ...(/^chore-/.test(d.tag || '') ? {requireInteraction: true, renotify: true} : {})});", label='sw chore sticky')
 wr('sw.js', w)
 
 base = subprocess.run(['git', '-C', src, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
