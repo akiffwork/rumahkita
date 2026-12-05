@@ -1,3 +1,6 @@
+// Auto-log (Plus): payIn takes a payment alert from a phone (bank notification, screenshot or iPhone Shortcut)
+// and puts it in that person's private "Payments to log" (households/<h>/people/<email>/inbox).
+//
 // Phone notifications (every family, Lite and Plus), same as the household app:
 //   choreAssigned  a chore given to someone (newFor) pushes to that person's phones.
 //   noteAdded      a new note pushes to the person it is for, or everyone else in the home.
@@ -166,4 +169,87 @@ exports.noteAdded = functions
     });
     await Promise.all(res.responses.map((r, i) =>
       !r.success && DEAD.test((r.error && r.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
+  });
+
+/* ---------- auto-log payments (Plus) ---------- */
+// Payment alerts from a phone (Android app or automation, or iPhone Shortcut).
+// GET or POST .../payIn?k=<key>&t=<notification text>  (or amt=12.50&to=Shop, shot=1 for a screenshot).
+// The key maps to one person: paykeys/<key> {h, email} and households/<h>/paykeys/<key> {email, member}.
+const PAID = /\b(?:paid|payment|sent|spent|purchase|debited|deducted|charged|transaction|successful(?:ly)? paid|pembayaran|bayaran|dibayar|transfer(?:red)?|pindahan|DuitNow)\b/i;
+const PROMO = /\b(?:deals?|vouchers?|promos?|promotions?|coupons?|discounts?|offers?|flash sale|claim|redeem|grab (?:it|yours|now)|use it|shop now|limited time|free (?:gift|shipping|delivery))\b|\d+\s?% off/i;
+const GOT = /\b(?:received|receive|credited|terima|diterima|refund|cashback|masuk)\b/i;
+function parsePay(t) {
+  const c = String(t).replace(/,/g, ''), m = c.match(/(?:RM|MYR)\s?(\d+(?:\.\d{1,2})?)/i) || c.match(/(\d+(?:\.\d{1,2})?)\s?(?:MYR|RM)\b/i);
+  return { amt: m ? Number(m[1]) : 0, to: payee(t) };
+}
+// Who was paid. Card alerts say "charged to your Debit Card on 03-12-26 at PSS GAMBANG RSA",
+// so skip "to your card/account" and prefer the shop after at/di/merchant.
+const NOTPAYEE = /^(?:your|you|my|anda|akaun|account|a\/c|ac|card|kad|debit|credit|kredit|e-?wallet|wallet|\d{1,2}[:.]\d{2}|\d{1,2}\s?(?:am|pm)|\d{1,2}[-\/]\d{1,2})/i;
+const STOP = '(?=\\s+(?:on|pada|via|using|with|ref|reference|for|from|successful(?:ly)?|berjaya|has|is|was|dated|at\\s+\\d)\\b|[.!\\n]|\\s*$)';
+function payee(t) {
+  const s = String(t);
+  const tries = [
+    new RegExp('\\b(?:merchant(?:\\s+name)?|payee|recipient|penerima|peniaga)\\s*[:\\-]\\s*([^\\n.!]{2,60}?)' + STOP, 'i'),
+    new RegExp('\\b(?:at|di|by|from)\\s+([A-Za-z0-9][^\\n.!]{1,60}?)' + STOP, 'gi'),
+    new RegExp('\\b(?:to|kepada)\\s+([A-Za-z0-9][^\\n.!]{1,60}?)' + STOP, 'gi'),
+  ];
+  for (const re of tries) for (const x of s.matchAll(re.global ? re : new RegExp(re.source, 'gi'))) { const v = x[1].trim(); if (v && !NOTPAYEE.test(v)) return v; }
+  return '';
+}
+exports.payIn = functions
+  .region(REGION)
+  .https.onRequest(async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    if (req.method === 'OPTIONS') { res.set('Access-Control-Allow-Headers', 'Content-Type'); return res.status(204).send(''); }
+    const q = { ...(req.query || {}), ...(typeof req.body === 'object' && req.body ? req.body : {}) };
+    if (typeof req.body === 'string' && req.body && !q.t) q.t = req.body;
+    const key = String(q.k || '').trim();
+    if (!/^[A-Za-z0-9]{16,64}$/.test(key)) return res.status(400).send('bad key');
+    // paykeys/<key> {h} says which home the key belongs to, so the link carries no email.
+    const top = await db.doc(`paykeys/${key}`).get();
+    const h = top.exists ? String(top.data().h || '') : '';
+    if (!h) return res.status(403).send('unknown key');
+    const base = `households/${h}`;
+    const [ks, hs] = await Promise.all([db.doc(`${base}/paykeys/${key}`).get(), db.doc(base).get()]);
+    if (!ks.exists || !hs.exists) return res.status(403).send('unknown key');
+    if ((hs.data() || {}).plan !== 'plus') return res.status(200).send('ignored: auto-log is part of Rumah Kita Plus');
+    const { email, member } = ks.data();
+    const t = String(q.t || '').slice(0, 400);
+    // Remember the last call so the app can show what arrived and what happened to it.
+    const note = (r) => ks.ref.update({ last: { at: new Date().toISOString(), res: r, t: t.slice(0, 160), amt: String(q.amt || '').slice(0, 20) } }).catch(() => {});
+    // With "any app" selected on the phone, promos also mention RM, so a notification must read like a payment.
+    // Our own "Log RM x at y?" alert must never be logged again (the phone app reads all notifications).
+    if (t && /Tap to add it to Rumah|^\s*(?:Rumah\s+)?Log RM\s?[\d.,]+ at /i.test(t)) { await note('ignored: Rumah alert'); return res.status(200).send('ignored: Rumah alert'); }
+    // Social apps: "sent you a post", "shared a reel" mention RM prices but are not payments.
+    if (t && /\b(?:sent you|sent a|shared|a post|a reel|replied|mentioned|commented)\b/i.test(t)) { await note('ignored: not a payment'); return res.status(200).send('ignored: not a payment'); }
+    // Shop and wallet promos: "RM1 Deals For You! ... Pay with DuitNow QR" mention RM and pay words but are ads.
+    if (t && PROMO.test(t)) { await note('ignored: promo'); return res.status(200).send('ignored: promo'); }
+    if (t && !PAID.test(t)) { const r = GOT.test(t) ? 'ignored: money in' : 'ignored: not a payment'; await note(r); return res.status(200).send(r); }
+    const p = parsePay(t);
+    const amt = Number(String(q.amt || '').replace(/[^\d.]/g, '')) || p.amt;
+    const to = String(q.to || '').slice(0, 80).trim() || p.to;
+    if (!amt || amt <= 0 || amt > 100000) { await note('ignored: no amount'); return res.status(200).send('ignored: no amount'); }
+    const shot = String(q.shot || '') === '1', src = shot ? 'Screenshot' : String(q.src || '').slice(0, 30), inbox = db.collection(`${base}/people/${email}/inbox`);
+    // A payment screenshot and the bank's own notification are the same payment: keep one, with the better shop name.
+    const near = (await inbox.where('amt', '==', amt).get()).docs.find(d => { const x = d.data(); return Math.abs(Date.now() - Date.parse(x.at || 0)) < 20 * 60000 && (shot || /screenshot/i.test(x.src || '')); });
+    if (near) {
+      const x = near.data(), better = shot ? (to || x.to) : (x.to || to);
+      if (better !== x.to) await near.ref.update({ to: better });
+      await note('same payment as before' + (better ? ' (' + better + ')' : ''));
+      return res.status(200).send('ok: already there');
+    }
+    await note('saved RM ' + amt.toFixed(2) + (to ? ' at ' + to : '') + (shot ? ' from a screenshot' : ''));
+    const ref = await inbox.add({ amt, to, t, src, at: new Date().toISOString(), ...(q.ref ? { ref: String(q.ref).slice(0, 40) } : {}) });
+    const tokSnap = await db.collection(`${base}/tokens`).where('member', '==', member).get();
+    if (!tokSnap.empty) {
+      const tokens = tokSnap.docs.map(d => d.id);
+      const r = await admin.messaging().sendEachForMulticast({
+        tokens,
+        data: { title: `Log RM ${amt.toFixed(2)}${to ? ' at ' + to : ''}?`, body: 'Tap to add it to Rumah Kita', url: './#home', tag: `pay-${ref.id}`, always: '1' },
+        webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+      });
+      await Promise.all(r.responses.map((x, i) =>
+        !x.success && DEAD.test((x.error && x.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
+    }
+    res.status(200).send('ok');
   });

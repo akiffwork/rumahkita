@@ -11,6 +11,7 @@ rules_version = '2';
 //     plusUntil = paid-up date, written only by the payment server.
 //   interest/{email}                    "Want to try" sign-ups from the sign-in page: anyone may add one
 //                                       (once per email), only Rumah Kita admins read or delete them.
+//   paykeys/{key}                       {h, email}: the home of a private auto-log link (payIn reads it).
 //   payments/{id}                       server only (no rule = no access).
 //   households/{h}/people/{email}/...   private to that one person (income, private money, payment inbox).
 service cloud.firestore {
@@ -43,6 +44,14 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
       allow read, delete: if kitaAdmin();
       allow update: if false;
+    }
+
+    // Auto-log: which home a private payment link belongs to (read only by the payIn function).
+    match /paykeys/{key} {
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['h', 'email'])
+        && request.resource.data.email == em() && inHH(request.resource.data.h);
+      allow delete: if signedIn() && resource.data.email == em();
+      allow read, update: if false;
     }
 
     match /invites/{email} {

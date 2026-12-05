@@ -25,4 +25,4 @@ export const driveApiKey = '';
 export const vapidKey = 'BEuRty0CD_bzvC0VMfHkNYcSUX0vBZctcEPylurfX6ASOwxWvR5D2IdsWGxMHUB6XFrYmU_1Uk1m-sPXe7K5gow';
 
 // Payment auto-log needs the server functions deployed to this project. Off until then.
-export const payLog = false;
+export const payLog = true;
