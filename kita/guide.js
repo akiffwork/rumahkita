@@ -8,7 +8,7 @@
 const KG = {
  home: {t: 'Set up your home', steps: [
   {id: 'name', t: 'Name your home', s: 'Like "Rumah Ali". Everyone in the family sees it at the top.', done: () => !!(settings().name || '').trim(), go: () => settingsForm()},
-  {id: 'spouse', t: 'Invite your spouse', s: 'Add their Google email so they can sign in and help.', done: () => !hhDoc || (hhDoc.members || []).length >= 2, go: () => settingsForm(), admin: 1},
+  {id: 'spouse', t: 'Invite your spouse', s: 'Add them with their name, role and Google email, so they can sign in and help.', done: () => !hhDoc || (hhDoc.members || []).length >= 2, go: () => settingsForm(), admin: 1},
   {id: 'kids', t: 'Add your kids', s: 'They get their own chores, points and wishes.', done: () => S.members.some(m => m.role === 'Child'), go: () => settingsForm(), plus: 1, no: 'No kids at home'}]},
  money: {t: 'Get started with Money', steps: [
   {id: 'budget', t: 'Set your monthly budget', s: 'Categories like groceries and petrol, each with a limit.', done: () => S.cats.length > 0, go: () => { ui.money = 'budget'; catsForm(); }},
