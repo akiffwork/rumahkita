@@ -116,3 +116,11 @@ document.addEventListener('click', async e => { const b = e.target.closest('butt
   kid = S.members.find(m => m.role === 'Child'); if (!kid) return toast('Could not make a test child. Try again.', {icon: 'err'}); }
  closeSheet(); kitaPreview = true; try { sessionStorage.setItem('rk:kidPreview', '1'); localStorage.setItem('rk:kid', kid.id); } catch(er) {} kidId = kid.id; ui.chore = 'list'; location.hash = 'home'; render();
  toast('Kids view preview as ' + mName(kid.id) + '. Tap Exit to come back.', {icon: 'ok', ms: 6000}); });
+
+// Lite: a small star on every tab and switch that opens a Plus feature, so people can tell before tapping.
+const PLUS_TABS = '[data-chore-seg=rewards],[data-chore-seg=wishes],[data-money=pockets],[data-money=tax],[data-plan=house],[data-scope]:not([data-scope=home])';
+function kitaPlusStars(){ const lite = KITA && !isPlus() && !kidMode();
+ document.querySelectorAll('#main ' + PLUS_TABS.split(',').join(',#main ')).forEach(b => { const s = b.querySelector('.pstar');
+  if (lite && !s) { b.classList.add('haspstar'); b.insertAdjacentHTML('beforeend', '<i class="pstar" title="Plus">' + PLUS_I + '</i>'); b.setAttribute('aria-label', b.textContent.trim() + ' (Plus)'); }
+  else if (!lite && s) { s.remove(); b.classList.remove('haspstar'); } }); }
+const _renderPS = render; render = (...a) => { const r = _renderPS(...a); try { kitaPlusStars(); } catch(e) {} return r; };
