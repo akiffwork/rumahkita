@@ -22,7 +22,7 @@ export const driveClientId = '130754003145-k4hj5cr56i00hnhbic32v1oqik6031gp.apps
 export const driveApiKey = '';
 
 // Web Push key (Firebase console > Project settings > Cloud Messaging). Empty = no pushes yet.
-export const vapidKey = '';
+export const vapidKey = 'BEuRty0CD_bzvC0VMfHkNYcSUX0vBZctcEPylurfX6ASOwxWvR5D2IdsWGxMHUB6XFrYmU_1Uk1m-sPXe7K5gow';
 
 // Payment auto-log needs the server functions deployed to this project. Off until then.
 export const payLog = false;

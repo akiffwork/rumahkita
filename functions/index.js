@@ -1,3 +1,8 @@
+// Phone notifications (every family, Lite and Plus), same as the household app:
+//   choreAssigned  a chore given to someone (newFor) pushes to that person's phones.
+//   noteAdded      a new note pushes to the person it is for, or everyone else in the home.
+// Phones save their push token in households/<h>/tokens/<token> {member, email}.
+//
 // Rumah Kita Plus payments through ToyyibPay.
 //   plusCheckout  (callable)  an owner or co-admin asks to pay; we make a ToyyibPay bill and return its page.
 //   plusPaid      (HTTPS)     ToyyibPay calls this after payment. We ask ToyyibPay again to be sure it was paid,
@@ -94,3 +99,71 @@ exports.plusExpire = functions.region(REGION).pubsub.schedule('every day 03:00')
   await Promise.all(due.map(d => d.ref.update({ plan: 'lite' })));
   console.log('plusExpire', due.length);
 });
+
+/* ---------- phone notifications ---------- */
+const DEAD = /registration-token-not-registered|invalid-registration-token|invalid-argument/;
+
+exports.choreAssigned = functions
+  .region(REGION)
+  .firestore.document('households/{h}/chores/{id}')
+  .onWrite(async (change, ctx) => {
+    const after = change.after.exists ? change.after.data() : null;
+    if (!after || !after.newFor) return;
+    const before = change.before.exists ? change.before.data() : {};
+    if (before.newFor === after.newFor && before.who === after.who) return; // nothing new
+    if (after.tolongAt && Date.now() - Date.parse(after.tolongAt) < 120000) return; // the "minta tolong" note already sent one push
+
+    const db = admin.firestore();
+    const base = `households/${ctx.params.h}`;
+    const [bySnap, tokSnap] = await Promise.all([
+      after.by ? db.doc(`${base}/members/${after.by}`).get() : Promise.resolve(null),
+      db.collection(`${base}/tokens`).where('member', '==', after.newFor).get(),
+    ]);
+    if (tokSnap.empty) return;
+
+    const byName = bySnap && bySnap.exists ? bySnap.data().name : 'Someone';
+    const toSnap = await db.doc(`${base}/members/${after.newFor}`).get();
+    const toName = toSnap.exists ? toSnap.data().name : '';
+    const tokens = tokSnap.docs.map(d => d.id);
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens,
+      data: {
+        title: `${byName} assigned a chore for you!`,
+        body: `${toName ? toName + ', tolong ' : 'Tolong '}${(after.title || 'buat satu kerja').toLowerCase()}. Terima kasih! Love, ${byName} 💕`,
+        url: './#chores',
+        tag: `chore-${ctx.params.id}`,
+      },
+      webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+    });
+    // Forget phones that uninstalled the app or turned notifications off.
+    await Promise.all(res.responses.map((r, i) =>
+      !r.success && DEAD.test((r.error && r.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
+  });
+
+// Sends a push when someone leaves a note. `to` is a member id, or '' for everyone except the writer.
+exports.noteAdded = functions
+  .region(REGION)
+  .firestore.document('households/{h}/notes/{id}')
+  .onCreate(async (snap, ctx) => {
+    const n = snap.data() || {};
+    if (n.ex || (!n.text && !n.photo)) return;
+    const db = admin.firestore();
+    const base = `households/${ctx.params.h}`;
+    let tokSnap;
+    if (n.to) tokSnap = await db.collection(`${base}/tokens`).where('member', '==', n.to).get();
+    else tokSnap = await db.collection(`${base}/tokens`).get();
+    const docs = tokSnap.docs.filter(d => d.data().member && d.data().member !== n.from);
+    if (!docs.length) return;
+    const fromSnap = n.from ? await db.doc(`${base}/members/${n.from}`).get() : null;
+    const fromName = fromSnap && fromSnap.exists ? fromSnap.data().name : 'Someone';
+    const tokens = docs.map(d => d.id);
+    const raw = n.text || '';
+    const text = (n.photo ? '📷 ' : '') + (raw ? (raw.length > 240 ? raw.slice(0, 240) + '…' : raw) : 'Sent you a selfie');
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens,
+      data: { title: n.title ? String(n.title).slice(0, 80) : `Note from ${fromName}`, body: text, url: n.kind === 'tolong' ? './#chores' : './#home', tag: `note-${ctx.params.id}` },
+      webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+    });
+    await Promise.all(res.responses.map((r, i) =>
+      !r.success && DEAD.test((r.error && r.error.code) || '') ? db.doc(`${base}/tokens/${tokens[i]}`).delete() : null));
+  });
