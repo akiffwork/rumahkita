@@ -49,3 +49,12 @@ nav.tabs a.kpulse::after{content:"";position:absolute;top:6px;left:calc(50% + 10
 @keyframes kglow{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pandan) 55%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes kring{0%{transform:scale(.6);opacity:.35}80%{transform:scale(1.5);opacity:0}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.kpulse,nav.tabs a.kpulse::before{animation:none}.kpulse{box-shadow:0 0 0 3px var(--pandan)}}
+
+/* Admin tab (Rumah Kita admins only) */
+.kadminonly{display:none!important}
+body.kadmin:not(.kid) nav.tabs .kadminonly{display:flex!important}
+body.kadmin:not(.kid) nav.tabs .wrap{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kinvrow{display:flex;gap:8px;align-items:center;margin-top:10px}
+.kinvrow input{flex:1;min-width:0}
+.kinvrow .btn{flex:none}
+body.onadmin #fab{display:none}
