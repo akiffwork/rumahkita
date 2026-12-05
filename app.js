@@ -1747,11 +1747,12 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kpla
 function kitaTestRow(){ if (!KITA || !kitaSuper || !hhDoc) return ''; const plus = hhDoc.plan === 'plus';
  return '<label>Testing (only Rumah Kita admins see this)</label><div class="chips" style="margin-bottom:0">'
   + '<button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button>'
-  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back.</p>'; }
+  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button><button type="button" class="chip" data-ktest="guide">Preview setup guide</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back. The setup guide preview runs the new-family steps for the plan above, as if this home were empty, and saves nothing.</p>'; }
 let kitaPreview = (() => { try { return sessionStorage.getItem('rk:kidPreview') === '1'; } catch(e) { return false; } })();
 const _exitKidFormT = exitKidForm;
 exitKidForm = (...a) => { if (!kitaPreview) return _exitKidFormT(...a); kitaPreview = false; try { sessionStorage.removeItem('rk:kidPreview'); localStorage.removeItem('rk:kid'); } catch(e) {} kidId = ''; render(); toast('Back to your own view.', {icon: 'ok'}); };
 document.addEventListener('click', async e => { const b = e.target.closest('button[data-ktest]'); if (!b || !kitaSuper) return; e.preventDefault(); const v = b.dataset.ktest;
+ if (v === 'guide') { closeSheet(); kgPreview(true); kgJump = false; location.hash = 'home'; render(); scrollTo(0, 0); return; }
  if (v === 'lite' || v === 'plus') { if (hhDoc.plan === v) return; try { await FB.updateDoc(FB.doc(fs, 'households', HH), {plan: v}); toast('This home is on ' + (v === 'plus' ? 'Plus' : 'Lite') + ' now (test).', {icon: 'ok'}); setTimeout(settingsForm, 300); } catch(er) { toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'}); } return; }
  let kid = S.members.find(m => m.role === 'Child');
  if (!kid) { api.add('members', {name: 'Adik (test)', role: 'Child', color: COLORS[3 % COLORS.length], email: '', ex: true}); await new Promise(r => setTimeout(r, 400));
@@ -1813,6 +1814,7 @@ const KG_STEPS = [
  {id: 'budget', t: 'Set your monthly budget', s: 'Categories like groceries and petrol, each with a limit.', done: () => S.cats.length > 0, tab: 'money', sub: ['money', 'budget'], btn: '[data-act=cats]'},
  {id: 'bill', t: 'Add a commitment', s: 'A bill, loan or subscription you pay each month.', done: () => S.bills.length > 0, tab: 'money', sub: ['money', 'bills'], btn: '[data-act=bill]'},
  {id: 'chore', t: 'Give out a chore', s: 'Dishes, rubbish, laundry. Pick who and how often.', done: () => S.chores.length > 0, tab: 'chores', btn: '[data-act=chore]'},
+ {id: 'kids', t: 'Set up the kids\' view', s: 'Add your child so they get their own chores, points and wishes.', done: () => S.members.some(m => m.role === 'Child'), top: 1, plus: 1},
  {id: 'meal', t: 'Plan a meal', s: 'Fill in one meal on the menu. The rest can wait.', done: () => S.meals.some(m => MEALS.some(([k]) => m[k])), tab: 'plan', sub: ['plan', 'meals'], btn: '.slot[data-meal]'},
  {id: 'invite', t: 'Invite your spouse', s: 'Add their Google email so they can sign in too.', done: () => !hhDoc || (hhDoc.members || []).length >= 2, top: 1, admin: 1}
 ];
@@ -1821,24 +1823,32 @@ const kgGet = () => { try { return localStorage.getItem(kgKey()) || ''; } catch(
 const kgSet = v => { try { localStorage.setItem(kgKey(), v); } catch(e) {} };
 // Ready = the household's data has arrived, and this is an adult on their own view.
 const kgReady = () => (mode === 'local' || (mode === 'db' && loaded)) && !kidMode() && !(typeof kitaKid === 'function' && kitaKid());
-const kgSteps = () => KG_STEPS.filter(x => !x.admin || (typeof KITA !== 'undefined' && KITA && hhIsAdmin()));
+const kgSteps = () => KG_STEPS.filter(x => (!x.admin || (typeof KITA !== 'undefined' && KITA && hhIsAdmin())) && (!x.plus || isPlus()));
+// Test preview for Rumah Kita admins (Household > Testing): runs the guide on any home as if it were new.
+// A step ticks when you tap its glowing button; nothing is saved. Lives in this tab only.
+let kgPv = (() => { try { return sessionStorage.getItem('rk:guidePreview') === '1'; } catch(e) { return false; } })(), kgPvDone = new Set();
+const kgDone = x => kgPv ? kgPvDone.has(x.id) : x.done();
+function kgPreview(on){ kgPv = on; kgPvDone = new Set(); try { if (on) sessionStorage.setItem('rk:guidePreview', '1'); else sessionStorage.removeItem('rk:guidePreview'); } catch(e) {} }
 // The guide shows only while some step is open. A home that is complete the first time we look is marked done quietly.
 // 'on' is saved once the card has been shown, so finishing later (even after a reload) still celebrates.
-function kgOn(){ if (!kgReady()) return false; const st = kgGet(); if (st === 'done' || st === 'skip') return false;
- const left = kgSteps().filter(x => !x.done());
+function kgOn(){ if (!kgReady()) return false;
+ if (kgPv) { if (kgSteps().every(kgDone)) { kgPreview(false); toast('All set! Your home is ready. 🎉 (preview ended)', {icon: 'heart'}); return false; } return true; }
+ const st = kgGet(); if (st === 'done' || st === 'skip') return false;
+ const left = kgSteps().filter(x => !kgDone(x));
  if (!left.length) { kgSet('done'); if (st === 'on') toast('All set! Your home is ready. 🎉', {icon: 'heart'}); return false; }
  if (st !== 'on') kgSet('on'); return true; }
 let kgJump = false;
-const kgNext = () => kgSteps().find(x => !x.done());
-function kgCard(){ const all = kgSteps(), n = all.filter(x => x.done()).length, nx = kgNext();
+const kgNext = () => kgSteps().find(x => !kgDone(x));
+function kgCard(){ const all = kgSteps(), n = all.filter(x => kgDone(x)).length, nx = kgNext();
  return '<div class="card kguide"><h3>Get started <span class="m">' + n + ' of ' + all.length + '</span></h3>' +
   '<div class="bar"><i style="width:' + (n * 100 / all.length).toFixed(0) + '%"></i></div>' +
-  all.map(x => { const d = x.done(), on = x === nx;
+  all.map(x => { const d = kgDone(x), on = x === nx;
    return '<button type="button" class="kstep' + (d ? ' done' : '') + (on ? ' next' : '') + '" data-kgo="' + x.id + '"' + (d ? ' disabled' : '') + '>' +
     '<span class="kck" aria-hidden="true">' + (d ? '✓' : '') + '</span><span class="kt"><b>' + esc(x.t) + '</b>' + (d ? '' : '<span>' + esc(x.s) + '</span>') + '</span>' +
     (on ? '<span class="kgo">Start</span>' : '') + '</button>'; }).join('') +
-  '<div class="kfoot">' + (S.members.length < 2 ? '<button type="button" class="link" data-act="examples">Show example data first</button>' : '<span></span>') +
-  '<button type="button" class="link" data-kskip="1">Skip setup</button></div></div>'; }
+  (kgPv ? '<p class="note" style="margin:8px 0 0">Preview: tap each glowing button to tick its step. Nothing is saved.</p>' : '') +
+  '<div class="kfoot">' + (!kgPv && S.members.length < 2 ? '<button type="button" class="link" data-act="examples">Show example data first</button>' : '<span></span>') +
+  '<button type="button" class="link" data-kskip="1">' + (kgPv ? 'End preview' : 'Skip setup') + '</button></div></div>'; }
 // Make the next step glow: tab first, then the right section inside it, then the button itself.
 function kgPulse(){ document.querySelectorAll('.kpulse').forEach(x => x.classList.remove('kpulse'));
  if (!kgOn()) return; const x = kgNext(); if (!x) return; let el = null;
@@ -1855,12 +1865,16 @@ const _vHomeG = vHome; vHome = (...a) => { let h = _vHomeG(...a); if (!kgOn()) r
  h = h.replace(/<div class="card"><h3>Set up your household<\/h3>[\s\S]*?data-act="examples">Show example data<\/button><\/div><\/div>/, '');
  return kgCard() + h; };
 document.addEventListener('click', e => {
- const sk = e.target.closest('[data-kskip]'); if (sk) { e.preventDefault(); kgSet('skip'); render(); toast('Setup guide hidden. Everything is still in its tab.', {icon: 'ok'}); return; }
+ const sk = e.target.closest('[data-kskip]'); if (sk && kgPv) { e.preventDefault(); kgPreview(false); render(); toast('Setup guide preview ended.', {icon: 'ok'}); return; }
+ if (sk) { e.preventDefault(); kgSet('skip'); render(); toast('Setup guide hidden. Everything is still in its tab.', {icon: 'ok'}); return; }
  const b = e.target.closest('[data-kgo]'); if (!b) return; e.preventDefault(); const x = KG_STEPS.find(y => y.id === b.dataset.kgo); if (!x) return;
  if (x.top) return settingsForm();
  if (x.sub) ui[x.sub[0]] = x.sub[1]; kgJump = true;
  if (ui.tab === x.tab) render(); else location.hash = x.tab;
  });
+// Preview: tapping the glowing final button ticks that step (its form still opens as usual, so you can see it).
+document.addEventListener('click', e => { if (!kgPv) return; const el = e.target.closest('.kpulse'); if (!el) return; const x = kgNext(); if (!x) return;
+ if (x.top || el.matches('#main ' + x.btn) || el.matches(x.btn)) { kgPvDone.add(x.id); kgJump = false; setTimeout(() => { try { kgPulse(); if (ui.tab === 'home') render(); } catch(er) {} }, 0); } }, true);
 
 /* ---------- boot ---------- */
 ui.month = ym(today()); ui.calMonth = ui.month; route();

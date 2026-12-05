@@ -111,11 +111,12 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kpla
 function kitaTestRow(){ if (!KITA || !kitaSuper || !hhDoc) return ''; const plus = hhDoc.plan === 'plus';
  return '<label>Testing (only Rumah Kita admins see this)</label><div class="chips" style="margin-bottom:0">'
   + '<button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button>'
-  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back.</p>'; }
+  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button><button type="button" class="chip" data-ktest="guide">Preview setup guide</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back. The setup guide preview runs the new-family steps for the plan above, as if this home were empty, and saves nothing.</p>'; }
 let kitaPreview = (() => { try { return sessionStorage.getItem('rk:kidPreview') === '1'; } catch(e) { return false; } })();
 const _exitKidFormT = exitKidForm;
 exitKidForm = (...a) => { if (!kitaPreview) return _exitKidFormT(...a); kitaPreview = false; try { sessionStorage.removeItem('rk:kidPreview'); localStorage.removeItem('rk:kid'); } catch(e) {} kidId = ''; render(); toast('Back to your own view.', {icon: 'ok'}); };
 document.addEventListener('click', async e => { const b = e.target.closest('button[data-ktest]'); if (!b || !kitaSuper) return; e.preventDefault(); const v = b.dataset.ktest;
+ if (v === 'guide') { closeSheet(); kgPreview(true); kgJump = false; location.hash = 'home'; render(); scrollTo(0, 0); return; }
  if (v === 'lite' || v === 'plus') { if (hhDoc.plan === v) return; try { await FB.updateDoc(FB.doc(fs, 'households', HH), {plan: v}); toast('This home is on ' + (v === 'plus' ? 'Plus' : 'Lite') + ' now (test).', {icon: 'ok'}); setTimeout(settingsForm, 300); } catch(er) { toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'}); } return; }
  let kid = S.members.find(m => m.role === 'Child');
  if (!kid) { api.add('members', {name: 'Adik (test)', role: 'Child', color: COLORS[3 % COLORS.length], email: '', ex: true}); await new Promise(r => setTimeout(r, 400));
