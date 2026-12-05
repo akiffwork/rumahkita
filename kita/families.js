@@ -55,11 +55,10 @@ function kitaNoHome(){ const can = kitaInvited || kitaSuper;
 function kitaSection(){ if (!KITA || !hhDoc) return ''; const owner = hhIsOwner(), admin = hhIsAdmin(), admins = hhDoc.admins || [];
  const who = e => { const m = S.members.find(x => (x.email || '').toLowerCase() === e); return m ? esc(m.name) + ' · ' : ''; };
  const badge = e => e === hhDoc.owner ? 'Owner' : admins.includes(e) ? 'Co-admin' : (hhDoc.kids || []).includes(e) ? 'Child · kids view only' : 'Member';
- let h = '<label>Who can sign in</label><p class="note" style="margin-top:0"><b>' + (owner ? 'You are the owner of this home.' : admin ? 'You are a co-admin of this home.' : 'You are a member of this home.') + '</b> ' + (admin ? 'Add the Google email each person signs in with. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
+ let h = '<label>Who can sign in</label><p class="note" style="margin-top:0"><b>' + (owner ? 'You are the owner of this home.' : admin ? 'You are a co-admin of this home.' : 'You are a member of this home.') + '</b> ' + (admin ? 'Anyone you add under Family members with a Google email can sign in. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
   + (hhDoc.members || []).map(e => '<div class="row" style="border:0;padding:4px 0;flex-wrap:wrap;gap:6px"><div class="main"><div class="t" style="font-size:15px">' + who(e) + esc(e) + '</div><div class="m">' + badge(e) + '</div></div>'
    + (owner && e !== hhDoc.owner ? '<button type="button" class="link" data-kadm="' + esc(e) + '">' + (admins.includes(e) ? 'Remove co-admin' : 'Make co-admin') + '</button>' : '')
    + (admin && e !== em() && e !== hhDoc.owner && (owner || !admins.includes(e)) ? '<button type="button" class="link" data-krm="' + esc(e) + '" style="color:var(--chili)">Remove</button>' : '') + '</div>').join('');
- if (admin) h += '<div class="two" style="grid-template-columns:minmax(0,1fr) auto;margin-top:6px">' + inp('kadd', '', 'type="email" placeholder="Their Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="add">Add</button></div>';
  if (kitaSuper) h += '<p class="note">Rumah Kita admin tools (invites, every household\'s plan, testing) are in the <a href="#admin" class="link" data-kgoadmin="1">Admin tab</a>.</p>';
  return h; }
 
@@ -97,12 +96,34 @@ const _exitKidForm = exitKidForm;
 exitKidForm = (...a) => kitaKid() ? openSheet({title: 'Sign out?', submit: 'Sign out', body: '<p class="note">You are signed in as ' + esc(em()) + '. Sign out to give this phone to someone else.</p>', onSubmit: () => { signOut(); }}) : _exitKidForm(...a);
 // Admins keep hhDoc.kids (and members) in step with the children's emails on their member cards.
 let kitaKidT = 0;
+// Keeps who can sign in in step with Family members: a Child with an email gets the kids view (Plus), and an adult
+// with an email gets sign-in. Adults are only ever added here; taking someone's access away stays a deliberate Remove.
 function kitaSyncKids(){ clearTimeout(kitaKidT); kitaKidT = setTimeout(() => { if (!KITA || !hhDoc || !hhIsAdmin()) return;
- const want = [...new Set(S.members.filter(m => m.role === 'Child' && !m.ex && emailOk((m.email || '').toLowerCase())).map(m => m.email.toLowerCase()))].filter(e => !(hhDoc.admins || []).includes(e)).sort();
- const have = (hhDoc.kids || []).slice().sort(); if (want.join() === have.join()) return;
- if (!isPlus() && want.length > have.length) return;
+ const mail = m => (m.email || '').toLowerCase(), have = (hhDoc.kids || []).slice().sort(), cur = hhDoc.members || [];
+ let want = [...new Set(S.members.filter(m => m.role === 'Child' && !m.ex && emailOk(mail(m))).map(mail))].filter(e => !(hhDoc.admins || []).includes(e)).sort();
+ if (!isPlus() && want.length > have.length) want = have;
+ const adults = [...new Set(S.members.filter(m => m.role !== 'Child' && !m.ex && emailOk(mail(m))).map(mail))].filter(e => !cur.includes(e) && !want.includes(e));
  const gone = have.filter(e => !want.includes(e)), add = want.filter(e => !have.includes(e));
- const members = [...(hhDoc.members || []).filter(e => !gone.includes(e)), ...add.filter(e => !(hhDoc.members || []).includes(e))];
- if (members.length > (isPlus() ? PLUS_SIGNINS : LITE_ADULTS)) return toast('That is more than ' + PLUS_SIGNINS + ' sign-ins for one home.', {icon: 'info'});
- FB.updateDoc(FB.doc(fs, 'households', HH), {kids: want, members}).then(() => { if (add.length) toast(add.join(', ') + ' can now sign in to the kids view. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); })
-  .catch(e => toast('Could not update kids\' sign-in (' + (e.code || 'error') + ')', {icon: 'err'})); }, 700); }
+ if (!gone.length && !add.length && !adults.length) return;
+ const members = [...cur.filter(e => !gone.includes(e)), ...add.filter(e => !cur.includes(e)), ...adults];
+ const cap = isPlus() ? PLUS_SIGNINS : LITE_ADULTS;
+ if (members.length > cap) return isPlus() ? toast('That is more than ' + PLUS_SIGNINS + ' sign-ins for one home.', {icon: 'info'}) : plusSheet('adults');
+ FB.updateDoc(FB.doc(fs, 'households', HH), {kids: want, members}).then(() => { const link = ' Send them ' + location.origin + location.pathname;
+   if (adults.length) toast(adults.join(', ') + ' can now sign in.' + link, {icon: 'ok', ms: 8000});
+   if (add.length) toast(add.join(', ') + ' can now sign in to the kids view.' + link, {icon: 'ok', ms: 8000}); })
+  .catch(e => toast('Could not update who can sign in (' + (e.code || 'error') + ')', {icon: 'err'})); }, 700); }
+// Add someone: name, role and (for admins) their Google email in one go, so they are matched the moment they sign in.
+let kitaNewE = '';
+const _settingsFormK = settingsForm; settingsForm = (...a) => { const r = _settingsFormK(...a); try { const n = document.querySelector('#sheetForm [name=newm]');
+  if (KITA && hhDoc && hhIsAdmin() && n && !document.querySelector('#sheetForm [name=newe]')) { const row = n.parentElement, sel = row.querySelector('[name=newr]');
+   row.insertAdjacentHTML('beforeend', '<input name="newe" type="email" autocomplete="off" style="grid-column:1/-1" placeholder="Google email, so they can sign in (optional)">');
+   const hint = () => { const e = row.querySelector('[name=newe]'); const kid = sel && sel.value === 'Child'; e.hidden = kid && !isPlus(); e.placeholder = kid ? 'Child\'s Google email, for their own phone (optional)' : 'Google email, so they can sign in (optional)'; };
+   // Spouse first: default the role to the other half until there is a second adult; on Lite, never default to Child.
+   const mine = (S.members.find(m => m.id === meId()) || {}).role, adults = S.members.filter(m => m.role !== 'Child' && !m.ex).length;
+   if (sel && (adults < 2 || !isPlus())) sel.value = mine === 'Wife' ? 'Husband' : mine === 'Husband' ? 'Wife' : adults < 2 ? 'Wife' : 'Other';
+   if (sel) sel.addEventListener('change', hint); hint(); } } catch(e) {} return r; };
+const _addMemberK = addMember; addMember = f => { const ei = f && f.newe; const v = ei && !ei.hidden ? (ei.value || '').trim().toLowerCase() : '';
+ if (v) { if (!emailOk(v)) { toast('That email does not look right', {icon: 'info'}); return; }
+  if (S.members.some(m => (m.email || '').toLowerCase() === v)) { toast(v + ' is already in the family', {icon: 'info'}); return; } }
+ kitaNewE = v; try { _addMemberK(f); } finally { kitaNewE = ''; } if (ei) ei.value = ''; if (v) kitaSyncKids(); };
+const _apiAddK = api.add; api.add = (c, d, ...a) => { if (c === 'members' && kitaNewE && d && !d.email) d = {...d, email: kitaNewE}; return _apiAddK.call(api, c, d, ...a); };
