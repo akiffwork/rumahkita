@@ -51,7 +51,7 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
 a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(...COLS.filter(kitaCol).map(c => FB.onSnapshot(P(c),", label='kid collections')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
-fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js'))
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js', 'wish.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
