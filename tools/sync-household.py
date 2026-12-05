@@ -39,9 +39,10 @@ a = sub(a, "<button class=\"link\" data-act=\"payalerts\">Auto-log</button>", "'
 a = sub(a, " '<label>Auto-log payments</label>", " (PAYLOG ? '<label>Auto-log payments</label>", label='autolog me')
 a = sub(a, "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' +", "(myMoney.payKey ? 'Open' : 'Set up')+'</button></div>' : '') +", label='autolog me end')
 # Household sheet: who can sign in + invites
-a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaTestRow() + kitaSection() + kitaPlansSection() +\n '<label>Try it out</label>", label='settings hook')
+a = sub(a, " '<label>Try it out</label>", " kitaPlanRow() + kitaSection() +\n '<label>Try it out</label>", label='settings hook')
 a = sub(a, "Date.now() - 30*864e5", "Date.now() - binDays()*864e5", label='bin days')
 # Screens
+a = sub(a, "wishes:vWishes})[", "wishes:vWishes, admin:kitaAdminView})[", label='admin tab view')
 a = sub(a, " else if (mode === 'denied')", " else if (mode === 'nohome') body = kitaNoHome();\n else if (mode === 'denied')", label='render hook')
 # Boot: find the family's household first, then listen to it
 a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true; render(); }, 8000);\n",
@@ -50,7 +51,7 @@ a = sub(a, "  mode = 'loading'; render(); timer = setTimeout(() => { slow = true
         "  listen(u);\n });\n function listen(u){\n", label='boot split')
 a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(...COLS.filter(kitaCol).map(c => FB.onSnapshot(P(c),", label='kid collections')
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
-fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js'))
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')

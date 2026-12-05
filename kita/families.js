@@ -55,14 +55,12 @@ function kitaNoHome(){ const can = kitaInvited || kitaSuper;
 function kitaSection(){ if (!KITA || !hhDoc) return ''; const owner = hhIsOwner(), admin = hhIsAdmin(), admins = hhDoc.admins || [];
  const who = e => { const m = S.members.find(x => (x.email || '').toLowerCase() === e); return m ? esc(m.name) + ' · ' : ''; };
  const badge = e => e === hhDoc.owner ? 'Owner' : admins.includes(e) ? 'Co-admin' : (hhDoc.kids || []).includes(e) ? 'Child · kids view only' : 'Member';
- let h = '<label>Who can sign in</label><p class="note" style="margin-top:0">' + (admin ? 'Add the Google email each person signs in with. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
+ let h = '<label>Who can sign in</label><p class="note" style="margin-top:0"><b>' + (owner ? 'You are the owner of this home.' : admin ? 'You are a co-admin of this home.' : 'You are a member of this home.') + '</b> ' + (admin ? 'Add the Google email each person signs in with. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
   + (hhDoc.members || []).map(e => '<div class="row" style="border:0;padding:4px 0;flex-wrap:wrap;gap:6px"><div class="main"><div class="t" style="font-size:15px">' + who(e) + esc(e) + '</div><div class="m">' + badge(e) + '</div></div>'
    + (owner && e !== hhDoc.owner ? '<button type="button" class="link" data-kadm="' + esc(e) + '">' + (admins.includes(e) ? 'Remove co-admin' : 'Make co-admin') + '</button>' : '')
    + (admin && e !== em() && e !== hhDoc.owner && (owner || !admins.includes(e)) ? '<button type="button" class="link" data-krm="' + esc(e) + '" style="color:var(--chili)">Remove</button>' : '') + '</div>').join('');
  if (admin) h += '<div class="two" style="grid-template-columns:minmax(0,1fr) auto;margin-top:6px">' + inp('kadd', '', 'type="email" placeholder="Their Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="add">Add</button></div>';
- if (kitaSuper) h += '<label>Families invited to Rumah Kita</label><p class="note" style="margin-top:0">Only Rumah Kita admins see this. Each invited email can start one household and becomes its owner.</p>'
-  + kitaInvites.map(i => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + esc(i.id) + '</div><div class="m">' + esc(i.note || 'Invited') + '</div></div><button type="button" class="link" data-kinv="' + esc(i.id) + '">Remove</button></div>').join('')
-  + '<div class="two" style="grid-template-columns:minmax(0,1fr) auto;margin-top:6px">' + inp('kinvite', '', 'type="email" placeholder="Family\'s Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="invite">Invite</button></div>';
+ if (kitaSuper) h += '<p class="note">Rumah Kita admin tools (invites, every household\'s plan, testing) are in the <a href="#admin" class="link" data-kgoadmin="1">Admin tab</a>.</p>';
  return h; }
 
 async function kitaHH(patch, ok){ try { await FB.updateDoc(FB.doc(fs, 'households', HH), patch); if (ok) toast(ok, {icon: 'ok'}); setTimeout(settingsForm, 60); return true; }
@@ -73,9 +71,9 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kact
   return kitaHH({members: FB.arrayUnion(v)}, v + ' can now sign in. Send them ' + location.origin + location.pathname); }
  if (d.krm) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return kitaHH({members: FB.arrayRemove(d.krm), admins: FB.arrayRemove(d.krm), kids: FB.arrayRemove(d.krm)}, d.krm + ' removed'); }
  if (d.kadm) { const on = (hhDoc.admins || []).includes(d.kadm); return kitaHH({admins: on ? FB.arrayRemove(d.kadm) : FB.arrayUnion(d.kadm)}, on ? d.kadm + ' is a member now' : d.kadm + ' is a co-admin now'); }
- if (d.kact === 'invite') { const v = (f.kinvite.value || '').trim().toLowerCase(); if (!emailOk(v)) return f.kinvite.focus();
-  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString()}).then(() => { toast(v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
- if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(settingsForm, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
+ if (d.kact === 'invite') { const ki = document.querySelector('#main [name=kinvite]') || (f && f.kinvite); const v = (ki.value || '').trim().toLowerCase(); if (!emailOk(v)) return ki.focus();
+  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString()}).then(() => { toast(v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(kitaAfter, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
+ if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(kitaAfter, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
 });
 document.addEventListener('submit', e => { if (e.target.id !== 'kitaNew') return; e.preventDefault(); kitaCreate(e.target.elements); });
 

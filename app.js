@@ -502,7 +502,7 @@ function settingsForm(){ const s = settings();
  '<label>Family members</label>' + (S.members.length ? S.members.map(m => '<div class="row" style="flex-wrap:wrap"><button type="button" class="avt" data-avt="'+esc(m.id)+'" aria-label="Change '+esc(m.name)+'\'s picture">'+av(m.id)+'</button><div class="avgridw" style="flex-basis:100%;order:9">'+picGrid(m).replace('<div class="avgrid"', '<div class="avgrid" hidden')+'</div><div class="main" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,8em);gap:8px"><input name="mn_'+esc(m.id)+'" value="'+esc(m.name)+'" aria-label="Name"><select name="mr_'+esc(m.id)+'" aria-label="Role">'+opt('', 'Role', m.role || '')+ROLES.map(r => opt(r, r, m.role)).join('')+'</select><input name="me_'+esc(m.id)+'" value="'+esc(m.email)+'" type="email" placeholder="Google email they sign in with" aria-label="Google email" style="grid-column:1/-1"'+(m.role === 'Child' ? ' hidden' : '')+'><label class="mini"><span>Birthday'+(m.bday ? ' <span class="m">· '+esc(ageTxt(m))+'</span>' : '')+'</span><input type="date" name="mb_'+esc(m.id)+'" value="'+esc(m.bday||'')+'"></label><label class="mini"'+(m.role === 'Child' ? ' hidden' : '')+'>'+'<span>Anniversary'+(m.anniv ? ' <span class="m">· '+esc(annTxt(m.anniv))+'</span>' : '')+'</span><input type="date" name="ma_'+esc(m.id)+'" value="'+esc(m.anniv||'')+'"></label></div>'+(m.id === meId() ? '<span class="tag ok">You</span>' : '<button type="button" class="link" data-rm="'+esc(m.id)+'" style="color:var(--chili)">Remove</button>')+'</div>').join('') + '<p class="note">Give each adult the Google email they sign in with, so the app knows who is who. Children need only a name. Tap a picture to change it.</p>' : '<p class="note">Nobody added yet.</p>') +
  field('Add someone', '<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,7em) auto">'+inp('newm','','placeholder="Name" autocomplete="off"')+'<select name="newr" aria-label="Role">'+ROLES.map(r => opt(r, r, S.members.length ? 'Child' : '')).join('')+'</select><button type="button" class="btn" id="addm">Add</button></div>') +
  '<div class="colors" style="margin-top:10px">'+COLORS.map((c,i) => '<label><input type="radio" name="mc" value="'+c+'"'+(i === S.members.length % COLORS.length ? ' checked' : '')+'><span style="background:'+c+'"></span></label>').join('')+'</div>' +
- kitaPlanRow() + kitaTestRow() + kitaSection() + kitaPlansSection() +
+ kitaPlanRow() + kitaSection() +
  '<label>Try it out</label><div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn ghost" id="exLoad">Fill with example data</button><button type="button" class="btn ghost" id="exClear">Remove example data</button></div>' +
  (S.members.some(m => m.role === 'Child') ? '<label>Kids view</label><div class="row" style="border:0;padding-top:0;flex-wrap:wrap;gap:8px"><div class="main" style="flex-basis:100%"><div class="m">Hand this phone to a child: they only see their chores, points, notes and wishes. Leaving needs the parent PIN.</div></div>'+S.members.filter(m => m.role === 'Child').map(m => '<button type="button" class="btn ghost" data-kid="'+esc(m.id)+'">Open '+esc(m.name)+'\'s view</button>').join('')+'<button type="button" class="link" data-act="kidpin">'+(settings().kidPin ? 'Change PIN' : 'Set PIN')+'</button></div>' : '') + '<label>Bin</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deleted entries wait here for 30 days so you can bring them back. '+(S.trash.length ? S.trash.length + ' in the Bin now.' : 'Empty now.')+'</div></div><button type="button" class="btn ghost" data-act="bin">Open Bin</button></div>' + '<label>Start fresh</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">Deletes every chore, bill, spending, saving, receipt, event, meal, list and grocery item for both of you. Keeps family members who have an email, the household name, and your Drive folder.</div></div><button type="button" class="btn ghost" id="wipeAll" style="color:var(--chili)">Delete everything</button></div>' +
  (driveAvail() ? '<label>Google Drive copy of receipts</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">'+(s.drive && s.drive.root ? esc(s.drive.name || 'Chosen folder') : 'No folder chosen')+'</div><div class="m">'+(s.drive && s.drive.root ? (pickedHere() ? 'Connected on this phone. New receipts copy there by themselves.' : 'Not connected on this phone yet. Tap Connect and pick the same folder.') : 'Pick your shared receipts folder. Each of you does this once on your own phone.')+'</div></div><button type="button" class="btn ghost" data-act="drivepick">'+(s.drive && s.drive.root ? (pickedHere() ? 'Change' : 'Connect') : 'Choose')+'</button></div>' : ''),
@@ -1376,7 +1376,7 @@ function render(){ if (!render.rolling) { render.rolling = true; try { rollMisse
  else if (mode === 'denied') body = '<div class="card">'+empty('This account is not on the family list', esc(user && user.email)+' can\'t open this household. Sign in with your family Google account instead.', 'Use another account', 'signout')+'</div>';
  else { if (mode === 'local') body += '<div class="banner">Demo mode: changes are kept in this browser only.</div>'; if (mode === 'db' && user && !meId() && S.members.length) body += '<div class="banner"><b>Which one are you?</b> Tap your name so the app knows it is you. '+S.members.filter(m => !m.email && m.role !== 'Child').map(m => '<button class="chip" data-iam="'+esc(m.id)+'" style="margin:6px 6px 0 0">'+esc(m.name)+'</button>').join('')+'<button class="chip" data-act="addme" style="margin:6px 0 0">I am not listed, add me</button></div>';
   if (slow && !loaded && mode === 'db') body += '<div class="banner">Offline: showing what is saved on this phone. Changes will sync when you are back online.</div>';
-  body += (({kidhome:vKidHome, home:vHome, chores:vChores, money:vMoney, plan:vPlan, groceries:vGroceries, tax:vTax, house:vHouse, wishes:vWishes})[ui.tab === 'home' && kidMode() ? 'kidhome' : ui.tab] || vHome)(); }
+  body += (({kidhome:vKidHome, home:vHome, chores:vChores, money:vMoney, plan:vPlan, groceries:vGroceries, tax:vTax, house:vHouse, wishes:vWishes, admin:kitaAdminView})[ui.tab === 'home' && kidMode() ? 'kidhome' : ui.tab] || vHome)(); }
  $('#main').innerHTML = body;
  document.querySelectorAll('nav.tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === ui.tab));
  const fresh = meId() ? S.chores.filter(c => c.newFor === meId()) : []; const ct = document.querySelector('nav.tabs a[data-t=chores]'); if (ct) ct.classList.toggle('dot', fresh.length > 0);
@@ -1581,14 +1581,12 @@ function kitaNoHome(){ const can = kitaInvited || kitaSuper;
 function kitaSection(){ if (!KITA || !hhDoc) return ''; const owner = hhIsOwner(), admin = hhIsAdmin(), admins = hhDoc.admins || [];
  const who = e => { const m = S.members.find(x => (x.email || '').toLowerCase() === e); return m ? esc(m.name) + ' · ' : ''; };
  const badge = e => e === hhDoc.owner ? 'Owner' : admins.includes(e) ? 'Co-admin' : (hhDoc.kids || []).includes(e) ? 'Child · kids view only' : 'Member';
- let h = '<label>Who can sign in</label><p class="note" style="margin-top:0">' + (admin ? 'Add the Google email each person signs in with. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
+ let h = '<label>Who can sign in</label><p class="note" style="margin-top:0"><b>' + (owner ? 'You are the owner of this home.' : admin ? 'You are a co-admin of this home.' : 'You are a member of this home.') + '</b> ' + (admin ? 'Add the Google email each person signs in with. Co-admins can add and remove people too.' : 'Only ' + esc(hhDoc.owner) + ' or a co-admin can add people.') + '</p>'
   + (hhDoc.members || []).map(e => '<div class="row" style="border:0;padding:4px 0;flex-wrap:wrap;gap:6px"><div class="main"><div class="t" style="font-size:15px">' + who(e) + esc(e) + '</div><div class="m">' + badge(e) + '</div></div>'
    + (owner && e !== hhDoc.owner ? '<button type="button" class="link" data-kadm="' + esc(e) + '">' + (admins.includes(e) ? 'Remove co-admin' : 'Make co-admin') + '</button>' : '')
    + (admin && e !== em() && e !== hhDoc.owner && (owner || !admins.includes(e)) ? '<button type="button" class="link" data-krm="' + esc(e) + '" style="color:var(--chili)">Remove</button>' : '') + '</div>').join('');
  if (admin) h += '<div class="two" style="grid-template-columns:minmax(0,1fr) auto;margin-top:6px">' + inp('kadd', '', 'type="email" placeholder="Their Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="add">Add</button></div>';
- if (kitaSuper) h += '<label>Families invited to Rumah Kita</label><p class="note" style="margin-top:0">Only Rumah Kita admins see this. Each invited email can start one household and becomes its owner.</p>'
-  + kitaInvites.map(i => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + esc(i.id) + '</div><div class="m">' + esc(i.note || 'Invited') + '</div></div><button type="button" class="link" data-kinv="' + esc(i.id) + '">Remove</button></div>').join('')
-  + '<div class="two" style="grid-template-columns:minmax(0,1fr) auto;margin-top:6px">' + inp('kinvite', '', 'type="email" placeholder="Family\'s Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="invite">Invite</button></div>';
+ if (kitaSuper) h += '<p class="note">Rumah Kita admin tools (invites, every household\'s plan, testing) are in the <a href="#admin" class="link" data-kgoadmin="1">Admin tab</a>.</p>';
  return h; }
 
 async function kitaHH(patch, ok){ try { await FB.updateDoc(FB.doc(fs, 'households', HH), patch); if (ok) toast(ok, {icon: 'ok'}); setTimeout(settingsForm, 60); return true; }
@@ -1599,9 +1597,9 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kact
   return kitaHH({members: FB.arrayUnion(v)}, v + ' can now sign in. Send them ' + location.origin + location.pathname); }
  if (d.krm) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return kitaHH({members: FB.arrayRemove(d.krm), admins: FB.arrayRemove(d.krm), kids: FB.arrayRemove(d.krm)}, d.krm + ' removed'); }
  if (d.kadm) { const on = (hhDoc.admins || []).includes(d.kadm); return kitaHH({admins: on ? FB.arrayRemove(d.kadm) : FB.arrayUnion(d.kadm)}, on ? d.kadm + ' is a member now' : d.kadm + ' is a co-admin now'); }
- if (d.kact === 'invite') { const v = (f.kinvite.value || '').trim().toLowerCase(); if (!emailOk(v)) return f.kinvite.focus();
-  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString()}).then(() => { toast(v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
- if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(settingsForm, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
+ if (d.kact === 'invite') { const ki = document.querySelector('#main [name=kinvite]') || (f && f.kinvite); const v = (ki.value || '').trim().toLowerCase(); if (!emailOk(v)) return ki.focus();
+  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString()}).then(() => { toast(v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(kitaAfter, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
+ if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(kitaAfter, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
 });
 document.addEventListener('submit', e => { if (e.target.id !== 'kitaNew') return; e.preventDefault(); kitaCreate(e.target.elements); });
 
@@ -1735,25 +1733,18 @@ function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan
 let kitaHHs = [], kitaHHL = false;
 function kitaHouseholds_(){ if (!kitaSuper || !kitaUnsubs || kitaHHL) return; kitaHHL = true;
  kitaUnsubs.push(FB.onSnapshot(FB.collection(fs, 'households'), s => { kitaHHs = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(b.at).localeCompare(String(a.at))); render(); }, () => { kitaHHs = []; })); }
-function kitaPlansSection(){ if (!KITA || !kitaSuper) return ''; kitaHouseholds_();
- return '<label>Households and plans</label><p class="note" style="margin-top:0">Only Rumah Kita admins see this. Tap to switch a home between Lite and Plus.</p>'
-  + kitaHHs.map(x => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + esc(x.name || x.id) + '</div><div class="m">' + esc(x.owner) + ' · ' + (x.members || []).length + ' signed in</div></div><button type="button" class="chip' + (x.plan === 'plus' ? ' on' : '') + '" data-kplan="' + esc(x.id) + '">' + (x.plan === 'plus' ? 'Plus' : 'Lite') + '</button></div>').join(''); }
 document.addEventListener('click', e => { if (e.target.closest('[data-renew]')) { e.preventDefault(); closeSheet(); setTimeout(() => openSheet({title: 'Renew Plus', body: '<p class="note">Paid until ' + esc(plusUntilTxt()) + '. More time is added after that date.</p><div class="price"><button type="button" class="pbuy" data-buy="month"><b>RM 5</b><span>1 more month</span></button><button type="button" class="pbuy best" data-buy="year"><b>RM 49</b><span>1 more year</span></button></div>'}), 60); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-kplan]'); if (!b) return; e.preventDefault(); const x = kitaHHs.find(h => h.id === b.dataset.kplan); if (!x) return; const plan = x.plan === 'plus' ? 'lite' : 'plus';
- FB.updateDoc(FB.doc(fs, 'households', x.id), {plan}).then(() => { toast((x.name || x.id) + ' is on ' + (plan === 'plus' ? 'Plus' : 'Lite') + ' now', {icon: 'ok'}); setTimeout(settingsForm, 60); }).catch(er => toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'})); });
+ FB.updateDoc(FB.doc(fs, 'households', x.id), {plan}).then(() => { toast((x.name || x.id) + ' is on ' + (plan === 'plus' ? 'Plus' : 'Lite') + ' now', {icon: 'ok'}); setTimeout(kitaAfter, 60); }).catch(er => toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'})); });
 
 
-// Rumah Kita admins only: test switches for their own home (Lite/Plus, and a kids view preview without the PIN).
-function kitaTestRow(){ if (!KITA || !kitaSuper || !hhDoc) return ''; const plus = hhDoc.plan === 'plus';
- return '<label>Testing (only Rumah Kita admins see this)</label><div class="chips" style="margin-bottom:0">'
-  + '<button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button>'
-  + '<button type="button" class="chip" data-ktest="kids">Preview kids view</button><button type="button" class="chip" data-ktest="guide">Preview setup guide</button></div><p class="note">Switches this home\'s plan for real (no payment). The kids preview opens without the PIN; Exit brings you straight back. The setup guide preview runs the new-family steps for the plan above, as if this home were empty, and saves nothing.</p>'; }
+// Rumah Kita admins only: test switches for their own home (Admin tab): Lite/Plus, kids view preview without the PIN, setup guide preview.
 let kitaPreview = (() => { try { return sessionStorage.getItem('rk:kidPreview') === '1'; } catch(e) { return false; } })();
 const _exitKidFormT = exitKidForm;
 exitKidForm = (...a) => { if (!kitaPreview) return _exitKidFormT(...a); kitaPreview = false; try { sessionStorage.removeItem('rk:kidPreview'); localStorage.removeItem('rk:kid'); } catch(e) {} kidId = ''; render(); toast('Back to your own view.', {icon: 'ok'}); };
 document.addEventListener('click', async e => { const b = e.target.closest('button[data-ktest]'); if (!b || !kitaSuper) return; e.preventDefault(); const v = b.dataset.ktest;
  if (v === 'guide') { closeSheet(); kgPreview(true); kgJump = false; location.hash = 'home'; render(); scrollTo(0, 0); return; }
- if (v === 'lite' || v === 'plus') { if (hhDoc.plan === v) return; try { await FB.updateDoc(FB.doc(fs, 'households', HH), {plan: v}); toast('This home is on ' + (v === 'plus' ? 'Plus' : 'Lite') + ' now (test).', {icon: 'ok'}); setTimeout(settingsForm, 300); } catch(er) { toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'}); } return; }
+ if (v === 'lite' || v === 'plus') { if (hhDoc.plan === v) return; try { await FB.updateDoc(FB.doc(fs, 'households', HH), {plan: v}); toast('This home is on ' + (v === 'plus' ? 'Plus' : 'Lite') + ' now (test).', {icon: 'ok'}); setTimeout(kitaAfter, 300); } catch(er) { toast('Could not switch (' + (er.code || 'error') + ')', {icon: 'err'}); } return; }
  let kid = S.members.find(m => m.role === 'Child');
  if (!kid) { api.add('members', {name: 'Adik (test)', role: 'Child', color: COLORS[3 % COLORS.length], email: '', ex: true}); await new Promise(r => setTimeout(r, 400));
   kid = S.members.find(m => m.role === 'Child'); if (!kid) return toast('Could not make a test child. Try again.', {icon: 'err'}); }
@@ -1805,76 +1796,117 @@ const kitaGeoTag = n => n && n.geo && n.geo.place ? '<div class="ngeo">📍 ' + 
 const _noteTileG = noteTile; noteTile = (n, ...a) => { const h = _noteTileG(n, ...a), g = kitaGeoTag(n); return g ? h.replace('</div><div class="nm">', g + '</div><div class="nm">') : h; };
 const _noteViewG = noteView; noteView = (n, ...a) => { const r = _noteViewG(n, ...a); const root = n && rootOf(n), g = kitaGeoTag(root), v = document.querySelector('#sheetForm .nview, #sheet .nview'); if (g && v) v.insertAdjacentHTML('beforeend', g); return r; };
 /* ---------- Rumah Kita: first-run setup guide ----------
-   A "Get started" card on Home lists the first things to set up, in order. Each step ticks itself
-   once its first entry exists. Only the next step glows: its tab in the bottom bar, then the right
-   section, then the button to press. Shown, done or skipped is remembered per account on this phone
-   (rk:guide:<email>). A home that already has everything never sees the card or the celebration. */
-const KG_STEPS = [
- {id: 'family', t: 'Add your family', s: 'Who lives here, so jobs and money can be shared.', done: () => S.members.length >= 2, top: 1},
- {id: 'budget', t: 'Set your monthly budget', s: 'Categories like groceries and petrol, each with a limit.', done: () => S.cats.length > 0, tab: 'money', sub: ['money', 'budget'], btn: '[data-act=cats]'},
- {id: 'bill', t: 'Add a commitment', s: 'A bill, loan or subscription you pay each month.', done: () => S.bills.length > 0, tab: 'money', sub: ['money', 'bills'], btn: '[data-act=bill]'},
- {id: 'chore', t: 'Give out a chore', s: 'Dishes, rubbish, laundry. Pick who and how often.', done: () => S.chores.length > 0, tab: 'chores', btn: '[data-act=chore]'},
- {id: 'kids', t: 'Set up the kids\' view', s: 'Add your child so they get their own chores, points and wishes.', done: () => S.members.some(m => m.role === 'Child'), top: 1, plus: 1},
- {id: 'meal', t: 'Plan a meal', s: 'Fill in one meal on the menu. The rest can wait.', done: () => S.meals.some(m => MEALS.some(([k]) => m[k])), tab: 'plan', sub: ['plan', 'meals'], btn: '.slot[data-meal]'},
- {id: 'invite', t: 'Invite your spouse', s: 'Add their Google email so they can sign in too.', done: () => !hhDoc || (hhDoc.members || []).length >= 2, top: 1, admin: 1}
-];
+   Home comes first: name the home, invite your spouse, add the kids (Plus). Once Home is done, Money,
+   Chores and Plan each get their own short "Get started" card with their own steps. Every tab that
+   still has steps glows in the bottom bar, and inside a tab only the next step's Start button glows.
+   A step ticks itself once its first entry exists. State per account on this phone, rk:guide:<email>:
+   {on: 1, done: {home: 1, ...}, hide: {money: 1, ...}, no: {kids: 1}, off: 1}.
+   A home that is already set up the first time we look (Home steps done) never sees the guide. */
+const KG = {
+ home: {t: 'Set up your home', steps: [
+  {id: 'name', t: 'Name your home', s: 'Like "Rumah Ali". Everyone in the family sees it at the top.', done: () => !!(settings().name || '').trim(), go: () => settingsForm()},
+  {id: 'spouse', t: 'Invite your spouse', s: 'Add their Google email so they can sign in and help.', done: () => !hhDoc || (hhDoc.members || []).length >= 2, go: () => settingsForm(), admin: 1},
+  {id: 'kids', t: 'Add your kids', s: 'They get their own chores, points and wishes.', done: () => S.members.some(m => m.role === 'Child'), go: () => settingsForm(), plus: 1, no: 'No kids at home'}]},
+ money: {t: 'Get started with Money', steps: [
+  {id: 'budget', t: 'Set your monthly budget', s: 'Categories like groceries and petrol, each with a limit.', done: () => S.cats.length > 0, go: () => { ui.money = 'budget'; catsForm(); }},
+  {id: 'bill', t: 'Add a commitment', s: 'A bill, loan or subscription you pay each month.', done: () => S.bills.length > 0, go: () => { ui.money = 'bills'; billForm(); }},
+  {id: 'goal', t: 'Start a savings goal', s: 'Emergency fund, Raya or a family trip.', done: () => S.goals.length > 0, go: () => { ui.money = 'savings'; goalForm(); }}]},
+ chores: {t: 'Get started with Chores', steps: [
+  {id: 'chore', t: 'Give out a chore', s: 'Dishes, rubbish, laundry. Pick who and how often.', done: () => S.chores.length > 0, go: () => choreForm()},
+  {id: 'reward', t: 'Add a reward', s: 'Something the kids can earn with chore points.', done: () => S.rewards.length > 0, go: () => rewardForm(), plus: 1}]},
+ plan: {t: 'Get started with Plan', steps: [
+  {id: 'meal', t: 'Plan a meal', s: 'Fill in one meal on the menu. The rest can wait.', done: () => S.meals.some(m => MEALS.some(([k]) => m[k])), go: () => { ui.plan = 'meals'; mealForm(today(), 'd'); }},
+  {id: 'event', t: 'Add a family date', s: 'A birthday, school event or balik kampung trip.', done: () => S.events.length > 0, go: () => { ui.plan = 'calendar'; eventForm(); }},
+  {id: 'list', t: 'Make a list', s: 'Packing, Raya prep, or a note like the Wi-Fi password.', done: () => S.lists.length > 0, go: () => { ui.plan = 'lists'; listForm(); }}]}
+};
+const KG_TABS = ['home', 'money', 'chores', 'plan'];
 const kgKey = () => 'rk:guide:' + (typeof em === 'function' && em() || 'demo');
-const kgGet = () => { try { return localStorage.getItem(kgKey()) || ''; } catch(e) { return ''; } };
-const kgSet = v => { try { localStorage.setItem(kgKey(), v); } catch(e) {} };
-// Ready = the household's data has arrived, and this is an adult on their own view.
+function kgLoad(){ let v = ''; try { v = localStorage.getItem(kgKey()) || ''; } catch(e) {}
+ if (v === 'done' || v === 'skip') return {off: 1}; if (v === 'on') return {on: 1};
+ try { return JSON.parse(v) || {}; } catch(e) { return {}; } }
+let kgS = null; const kgState = () => kgS || (kgS = kgLoad());
+const kgSave = () => { try { localStorage.setItem(kgKey(), JSON.stringify(kgState())); } catch(e) {} };
 const kgReady = () => (mode === 'local' || (mode === 'db' && loaded)) && !kidMode() && !(typeof kitaKid === 'function' && kitaKid());
-const kgSteps = () => KG_STEPS.filter(x => (!x.admin || (typeof KITA !== 'undefined' && KITA && hhIsAdmin())) && (!x.plus || isPlus()));
-// Test preview for Rumah Kita admins (Household > Testing): runs the guide on any home as if it were new.
-// A step ticks when you tap its glowing button; nothing is saved. Lives in this tab only.
+const kgIsAdmin = () => typeof KITA !== 'undefined' && KITA && hhIsAdmin();
+const kgSteps = g => KG[g].steps.filter(x => (!x.admin || kgIsAdmin()) && (!x.plus || isPlus()));
+// Test preview for Rumah Kita admins (Admin tab): runs the guide as if the home were new. A step ticks when you
+// tap its Start; nothing is saved. Lives in this browser tab only.
 let kgPv = (() => { try { return sessionStorage.getItem('rk:guidePreview') === '1'; } catch(e) { return false; } })(), kgPvDone = new Set();
-const kgDone = x => kgPv ? kgPvDone.has(x.id) : x.done();
 function kgPreview(on){ kgPv = on; kgPvDone = new Set(); try { if (on) sessionStorage.setItem('rk:guidePreview', '1'); else sessionStorage.removeItem('rk:guidePreview'); } catch(e) {} }
-// The guide shows only while some step is open. A home that is complete the first time we look is marked done quietly.
-// 'on' is saved once the card has been shown, so finishing later (even after a reload) still celebrates.
-function kgOn(){ if (!kgReady()) return false;
- if (kgPv) { if (kgSteps().every(kgDone)) { kgPreview(false); toast('All set! Your home is ready. 🎉 (preview ended)', {icon: 'heart'}); return false; } return true; }
- const st = kgGet(); if (st === 'done' || st === 'skip') return false;
- const left = kgSteps().filter(x => !kgDone(x));
- if (!left.length) { kgSet('done'); if (st === 'on') toast('All set! Your home is ready. 🎉', {icon: 'heart'}); return false; }
- if (st !== 'on') kgSet('on'); return true; }
 let kgJump = false;
-const kgNext = () => kgSteps().find(x => !kgDone(x));
-function kgCard(){ const all = kgSteps(), n = all.filter(x => kgDone(x)).length, nx = kgNext();
- return '<div class="card kguide"><h3>Get started <span class="m">' + n + ' of ' + all.length + '</span></h3>' +
+const kgDone = x => kgPv ? kgPvDone.has(x.id) : (x.done() || !!(kgState().no || {})[x.id]);
+const kgLeft = g => kgSteps(g).filter(x => !kgDone(x));
+// Is this tab's card showing? Home must be finished before the other tabs start their own steps.
+function kgOpen(g){ if (!kgReady()) return false;
+ if (kgPv) return g === 'home' || !kgLeft('home').length ? kgLeft(g).length > 0 : false;
+ const st = kgState(); if (st.off || (st.done || {})[g] || (st.hide || {})[g]) return false;
+ if (g !== 'home' && kgLeft('home').length) return false;
+ return kgLeft(g).length > 0; }
+// Called on every render: first look at an already set-up home turns the guide off; finished tabs celebrate once.
+function kgCheck(){ if (!kgReady() || kgPv) return; const st = kgState(); if (st.off) return;
+ if (!st.on) { if (!kgLeft('home').length) { st.off = 1; kgSave(); return; } st.on = 1; kgSave(); }
+ st.done = st.done || {};
+ KG_TABS.forEach(g => { if (st.done[g] || kgLeft(g).length) return; st.done[g] = 1; kgSave();
+  toast(g === 'home' ? 'Your home is set up! Money, Chores and Plan each have a few steps next. 🎉' : (TITLES[g] ? TITLES[g][0] : g) + ' is all set. 🎉', {icon: 'heart'}); });
+ if (KG_TABS.every(g => st.done[g] || (st.hide || {})[g])) { st.off = 1; kgSave(); } }
+function kgCard(g){ const all = kgSteps(g), n = all.filter(kgDone).length, nx = all.find(x => !kgDone(x));
+ return '<div class="card kguide" data-kg="' + g + '"><h3>' + esc(KG[g].t) + ' <span class="m">' + n + ' of ' + all.length + '</span></h3>' +
   '<div class="bar"><i style="width:' + (n * 100 / all.length).toFixed(0) + '%"></i></div>' +
   all.map(x => { const d = kgDone(x), on = x === nx;
-   return '<button type="button" class="kstep' + (d ? ' done' : '') + (on ? ' next' : '') + '" data-kgo="' + x.id + '"' + (d ? ' disabled' : '') + '>' +
-    '<span class="kck" aria-hidden="true">' + (d ? '✓' : '') + '</span><span class="kt"><b>' + esc(x.t) + '</b>' + (d ? '' : '<span>' + esc(x.s) + '</span>') + '</span>' +
-    (on ? '<span class="kgo">Start</span>' : '') + '</button>'; }).join('') +
-  (kgPv ? '<p class="note" style="margin:8px 0 0">Preview: tap each glowing button to tick its step. Nothing is saved.</p>' : '') +
-  '<div class="kfoot">' + (!kgPv && S.members.length < 2 ? '<button type="button" class="link" data-act="examples">Show example data first</button>' : '<span></span>') +
-  '<button type="button" class="link" data-kskip="1">' + (kgPv ? 'End preview' : 'Skip setup') + '</button></div></div>'; }
-// Make the next step glow: tab first, then the right section inside it, then the button itself.
+   return '<div class="kstep' + (d ? ' done' : '') + (on ? ' next' : '') + '">' +
+    '<span class="kck" aria-hidden="true">' + (d ? '✓' : '') + '</span><span class="kt"><b>' + esc(x.t) + '</b>' + (d ? '' : '<span>' + esc(x.s) + '</span>') +
+    (!d && x.no && !kgPv ? '<button type="button" class="link kno" data-kgno="' + x.id + '">' + esc(x.no) + '</button>' : '') + '</span>' +
+    (d ? '' : '<button type="button" class="kgo' + (on ? '' : ' later') + '" data-kgo="' + g + '.' + x.id + '">Start</button>') + '</div>'; }).join('') +
+  (kgPv ? '<p class="note" style="margin:8px 0 0">Preview: tap Start to tick a step (the form opens as usual). Nothing is saved.</p>' : '') +
+  '<div class="kfoot">' + (g === 'home' && !kgPv && S.members.length < 2 ? '<button type="button" class="link" data-act="examples">Show example data first</button>' : '<span></span>') +
+  '<button type="button" class="link" data-kskip="' + g + '">' + (kgPv ? 'End preview' : g === 'home' ? 'Skip setup' : 'Hide') + '</button></div></div>'; }
+// Glow: every tab that still has steps, and inside the open tab the next Start button.
 function kgPulse(){ document.querySelectorAll('.kpulse').forEach(x => x.classList.remove('kpulse'));
- if (!kgOn()) return; const x = kgNext(); if (!x) return; let el = null;
- if (x.top) el = document.querySelector('#top .hname[data-act=settings]');
- else if (ui.tab !== x.tab) el = document.querySelector('nav.tabs a[data-t=' + x.tab + ']');
- else if (x.sub && ui[x.sub[0]] !== x.sub[1]) el = document.querySelector('#main .seg [data-' + x.sub[0] + '=' + x.sub[1] + ']');
- else el = document.querySelector('#main ' + x.btn);
- if (!el) return; el.classList.add('kpulse');
- // After a Start tap, bring the glowing button into view (empty pages often put it below the fold).
- if (kgJump && el.closest('#main')) { if (el.matches(x.btn)) kgJump = false; setTimeout(() => el.scrollIntoView({block: 'center', behavior: 'smooth'}), 80); } }
-const _renderG = render; render = (...a) => { const r = _renderG(...a); try { kgPulse(); } catch(e) {} return r; };
-const _vHomeG = vHome; vHome = (...a) => { let h = _vHomeG(...a); if (!kgOn()) return h;
+ KG_TABS.forEach(g => { if (g !== ui.tab && kgOpen(g)) { const a = document.querySelector('nav.tabs a[data-t=' + g + ']'); if (a) a.classList.add('kpulse'); } });
+ const el = document.querySelector('#main .kguide .kstep.next .kgo'); if (el) el.classList.add('kpulse'); }
+const _renderG = render; render = (...a) => { try { kgCheck(); } catch(e) {} const r = _renderG(...a); try { kgPulse(); } catch(e) {} return r; };
+const kgWrap = (g, fn) => (...a) => { const h = fn(...a); return kgOpen(g) ? kgCard(g) + h : h; };
+const _vHomeG = vHome; vHome = (...a) => { let h = _vHomeG(...a); if (!kgOpen('home')) return h;
  // The guide replaces the old "Set up your household" card.
  h = h.replace(/<div class="card"><h3>Set up your household<\/h3>[\s\S]*?data-act="examples">Show example data<\/button><\/div><\/div>/, '');
- return kgCard() + h; };
+ return kgCard('home') + h; };
+vMoney = kgWrap('money', vMoney); vChores = kgWrap('chores', vChores); vPlan = kgWrap('plan', vPlan);
 document.addEventListener('click', e => {
- const sk = e.target.closest('[data-kskip]'); if (sk && kgPv) { e.preventDefault(); kgPreview(false); render(); toast('Setup guide preview ended.', {icon: 'ok'}); return; }
- if (sk) { e.preventDefault(); kgSet('skip'); render(); toast('Setup guide hidden. Everything is still in its tab.', {icon: 'ok'}); return; }
- const b = e.target.closest('[data-kgo]'); if (!b) return; e.preventDefault(); const x = KG_STEPS.find(y => y.id === b.dataset.kgo); if (!x) return;
- if (x.top) return settingsForm();
- if (x.sub) ui[x.sub[0]] = x.sub[1]; kgJump = true;
- if (ui.tab === x.tab) render(); else location.hash = x.tab;
- });
-// Preview: tapping the glowing final button ticks that step (its form still opens as usual, so you can see it).
-document.addEventListener('click', e => { if (!kgPv) return; const el = e.target.closest('.kpulse'); if (!el) return; const x = kgNext(); if (!x) return;
- if (x.top || el.matches('#main ' + x.btn) || el.matches(x.btn)) { kgPvDone.add(x.id); kgJump = false; setTimeout(() => { try { kgPulse(); if (ui.tab === 'home') render(); } catch(er) {} }, 0); } }, true);
+ const sk = e.target.closest('[data-kskip]'); if (sk) { e.preventDefault(); const g = sk.dataset.kskip;
+  if (kgPv) { kgPreview(false); render(); return toast('Setup guide preview ended.', {icon: 'ok'}); }
+  const st = kgState(); if (g === 'home') st.off = 1; else (st.hide = st.hide || {})[g] = 1; kgSave(); render();
+  return toast(g === 'home' ? 'Setup guide hidden. Everything is still in its tab.' : 'Hidden. You can do these any time.', {icon: 'ok'}); }
+ const no = e.target.closest('[data-kgno]'); if (no) { e.preventDefault(); const st = kgState(); (st.no = st.no || {})[no.dataset.kgno] = 1; kgSave(); render(); return; }
+ const b = e.target.closest('[data-kgo]'); if (!b) return; e.preventDefault(); const [g, id] = b.dataset.kgo.split('.'); const x = KG[g] && KG[g].steps.find(y => y.id === id); if (!x) return;
+ if (kgPv) kgPvDone.add(x.id);
+ x.go(); if (kgPv) setTimeout(() => { try { if (KG_TABS.every(t => !kgLeft(t).length)) { kgPreview(false); toast('All set! 🎉 (preview ended)', {icon: 'heart'}); } render(); } catch(er) {} }, 0); });
+/* ---------- Rumah Kita: Admin tab ----------
+   Everything only Rumah Kita admins (rumahConfig/admins) can see lives here, in its own bottom tab:
+   testing switches for their own home, families invited, and every household's plan.
+   The Household sheet keeps only what the family's own owner and co-admins manage. */
+TITLES.admin = ['Admin', 'Rumah Kita settings. Only you see this tab.'];
+const kitaAdminOn = () => KITA && kitaSuper && !kidMode();
+function kitaAdminView(){ if (!kitaAdminOn()) return '';
+ kitaHouseholds_();
+ const plus = hhDoc && hhDoc.plan === 'plus';
+ let h = '<div class="card"><h3>Test on your own home</h3><p class="note" style="margin-top:0">Switches ' + esc(settings().name || 'this home') + ' between plans for real (no payment), so you can see what each family gets.</p>'
+  + '<div class="chips" style="margin-bottom:10px"><button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button></div>'
+  + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn ghost" data-ktest="kids">Preview kids view</button><button type="button" class="btn ghost" data-ktest="guide">Preview setup guide</button></div>'
+  + '<p class="note">The kids preview opens without the PIN; Exit brings you straight back. The setup guide preview runs the new-family steps for the plan above as if this home were empty, and saves nothing.</p></div>';
+ h += '<div class="card"><h3>Families invited <span class="m">' + kitaInvites.length + '</span></h3><p class="note" style="margin-top:0">Each invited Google email can start one household and becomes its owner.</p>'
+  + kitaInvites.map(i => '<div class="row"><div class="main"><div class="t">' + esc(i.id) + '</div><div class="m">' + esc(i.note || 'Invited') + (i.at ? ' · ' + esc(String(i.at).slice(0, 10)) : '') + '</div></div><button type="button" class="link" data-kinv="' + esc(i.id) + '">Remove</button></div>').join('')
+  + '<div class="kinvrow">' + inp('kinvite', '', 'type="email" placeholder="Family\'s Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="invite">Invite</button></div></div>';
+ h += '<div class="card"><h3>Households and plans <span class="m">' + kitaHHs.length + '</span></h3><p class="note" style="margin-top:0">Tap the chip to switch a home between Lite and Plus.</p>'
+  + kitaHHs.map(x => '<div class="row"><div class="main"><div class="t">' + esc(x.name || x.id) + (x.id === HH ? ' <span class="m">(yours)</span>' : '') + '</div><div class="m">' + esc(x.owner) + ' · ' + (x.members || []).length + ' signed in' + (x.plan === 'plus' && x.plusUntil ? ' · Plus until ' + esc(String(x.plusUntil).slice(0, 10)) : '') + '</div></div><button type="button" class="chip' + (x.plan === 'plus' ? ' on' : '') + '" data-kplan="' + esc(x.id) + '">' + (x.plan === 'plus' ? 'Plus' : 'Lite') + '</button></div>').join('') + '</div>';
+ return h; }
+// After an admin change: redraw the Admin tab, or reopen the Household sheet if that is where it came from.
+const kitaAfter = () => ui.tab === 'admin' ? render() : settingsForm();
+function kitaAdminNav(){ const w = document.querySelector('nav.tabs .wrap'); if (!w) return;
+ if (!w.querySelector('[data-t=admin]')) w.insertAdjacentHTML('beforeend', '<a href="#admin" data-t="admin" class="kadminonly"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Admin</a>');
+ document.body.classList.toggle('kadmin', kitaAdminOn()); document.body.classList.toggle('onadmin', ui.tab === 'admin'); }
+const _renderA = render; render = (...a) => { if (ui.tab === 'admin' && !kitaAdminOn() && (mode === 'db' || mode === 'local')) ui.tab = 'home';
+ const r = _renderA(...a); try { kitaAdminNav(); document.querySelectorAll('nav.tabs a[data-t=admin]').forEach(x => x.classList.toggle('on', ui.tab === 'admin')); } catch(e) {} return r; };
+document.addEventListener('click', e => { if (!e.target.closest('[data-kgoadmin]')) return; e.preventDefault(); closeSheet(); location.hash = 'admin'; });
 
 /* ---------- boot ---------- */
 ui.month = ym(today()); ui.calMonth = ui.month; route();
