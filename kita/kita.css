@@ -61,3 +61,7 @@ body.kadmin:not(.kid) nav.tabs .wrap{grid-template-columns:repeat(5,minmax(0,1fr
 body.onadmin #fab{display:none}
 .kisteps{margin:4px 0 0;padding-left:20px;font-size:14px;line-height:1.55}
 .kisteps li{margin:2px 0}
+.haspstar{position:relative}
+.pstar{position:absolute;top:3px;right:5px;width:13px;height:13px;color:var(--mango);line-height:0;pointer-events:none;filter:drop-shadow(0 1px 0 rgba(0,0,0,.08))}
+.pstar svg{width:13px;height:13px}
+.chip .pstar{position:static;display:inline-block;margin-left:4px;vertical-align:-1px}
