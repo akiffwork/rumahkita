@@ -9,6 +9,7 @@ rules_version = '2';
 //     kids    = members who are children on their own account (Plus only). They see only the kids view's data.
 //     plan    = 'lite' or 'plus'. Only Rumah Kita admins and the payment server change it.
 //     plusUntil = paid-up date, written only by the payment server.
+//     keep    = on Lite, the one grown-up besides the owner who keeps using a home of more than 2 (owner picks).
 //     trial   = true while (or after) the free first month of Plus; set by trialStart, cleared on payment.
 //   interest/{email}                    "Want to try" sign-ups from the sign-in page: anyone may add one
 //                                       (once per email), only Rumah Kita admins read or delete them.
@@ -24,6 +25,9 @@ service cloud.firestore {
     function hh(h) { return get(/databases/$(database)/documents/households/$(h)).data; }
     function inHH(h) { return signedIn() && exists(/databases/$(database)/documents/households/$(h)) && em() in hh(h).members; }
     function isKid(h) { return em() in hh(h).get('kids', []); }
+    // On Lite (2 grown-ups) a bigger home keeps the owner and households.keep; the rest are paused, not removed.
+    function active(h) { return inHH(h) && (hh(h).plan == 'plus' || em() == hh(h).owner
+      || (!isKid(h) && (hh(h).members.size() <= 2 || em() == hh(h).get('keep', '')))); }
     // A child's own account: Plus only, and only what the kids view uses.
     function kidRead(h, col) { return hh(h).plan == 'plus' && col in ['members', 'chores', 'settings', 'notes', 'rewards', 'redeems', 'wishes', 'events', 'meals', 'lists']; }
     function kidWrite(h, col) { return hh(h).plan == 'plus' && col in ['chores', 'notes', 'wishes', 'redeems', 'trash']; }
@@ -80,16 +84,19 @@ service cloud.firestore {
         && request.resource.data.plan == resource.data.plan
         && request.resource.data.get('plusUntil', null) == resource.data.get('plusUntil', null)
         && request.resource.data.get('trial', null) == resource.data.get('trial', null)
+        && (request.resource.data.get('keep', '') == resource.data.get('keep', '') || (em() == resource.data.owner
+            && request.resource.data.keep in request.resource.data.members && !(request.resource.data.keep in request.resource.data.get('kids', []))))
         && request.resource.data.owner in request.resource.data.admins
         && request.resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0
-        && (request.resource.data.members.size() <= (resource.data.plan == 'plus' ? 12 : 2) || shrinks('members'))
+        && (request.resource.data.members.size() <= (resource.data.plan == 'plus' ? 12 : 2) || shrinks('members')
+            || request.resource.data.members == resource.data.members)
         && request.resource.data.get('kids', []).toSet().difference(request.resource.data.members.toSet()).size() == 0
         && request.resource.data.get('kids', []).toSet().intersection(request.resource.data.admins.toSet()).size() == 0
         && (resource.data.plan == 'plus' || request.resource.data.get('kids', []).size() == 0 || shrinks('kids')
             || request.resource.data.get('kids', []) == resource.data.get('kids', []))
         && (
           em() == resource.data.owner
-          || (em() in resource.data.admins
+          || (em() in resource.data.admins && (resource.data.plan == 'plus' || em() == resource.data.get('keep', '') || resource.data.members.size() <= 2)
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'members', 'kids'])
               && resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0)
         );
@@ -99,11 +106,11 @@ service cloud.firestore {
       allow delete: if false;
 
       match /people/{email}/{document=**} {
-        allow read, write: if inHH(h) && em() == email;
+        allow read, write: if active(h) && em() == email;
       }
       match /{col}/{document=**} {
-        allow read: if inHH(h) && col != 'people' && (!isKid(h) || kidRead(h, col));
-        allow write: if inHH(h) && col != 'people' && (!isKid(h) || kidWrite(h, col));
+        allow read: if active(h) && col != 'people' && (!isKid(h) || kidRead(h, col));
+        allow write: if active(h) && col != 'people' && (!isKid(h) || kidWrite(h, col));
       }
     }
   }

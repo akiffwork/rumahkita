@@ -12,6 +12,7 @@
 //   plusPaid      (HTTPS)     ToyyibPay calls this after payment. We ask ToyyibPay again to be sure it was paid,
 //                             then turn the household to Plus until plusUntil (adding to any time already paid).
 //   trialStart    (new home)  a new household gets Plus free for 30 days (trial: true).
+//   planKeep      (home)      on Lite with more than 2 people, picks who keeps using it besides the owner.
 //   plusExpire    (daily)     paid and trial homes whose plusUntil has passed go back to Lite.
 // Settings come from functions/.env (TOYYIBPAY_BASE, TOYYIBPAY_CATEGORY, APP_URL) plus TOYYIBPAY_SECRET,
 // which the deploy workflow adds from the GitHub secret of the same name.
@@ -111,6 +112,18 @@ const TRIAL_DAYS = 30;
 exports.trialStart = functions.region(REGION).firestore.document('households/{h}').onCreate(async snap => {
   const d = snap.data() || {}; if (d.plusUntil || d.trial !== undefined) return;
   await snap.ref.update({ plan: 'plus', trial: true, plusUntil: Timestamp.fromMillis(Date.now() + TRIAL_DAYS * 864e5) });
+});
+
+// On Lite a home of more than 2 keeps the owner and one other grown-up (keep); the rest are paused (firestore.rules
+// active()). When a home is on Lite with no valid keep, pick a co-admin, else the first other grown-up added.
+exports.planKeep = functions.region(REGION).firestore.document('households/{h}').onWrite(async change => {
+  if (!change.after.exists) return; const d = change.after.data();
+  const mem = d.members || [], kids = d.kids || [];
+  if (d.plan === 'plus' || mem.length <= 2) return;
+  if (d.keep && mem.includes(d.keep) && !kids.includes(d.keep) && d.keep !== d.owner) return;
+  const others = mem.filter(e => e !== d.owner && !kids.includes(e));
+  const pick = others.find(e => (d.admins || []).includes(e)) || others[0];
+  await change.after.ref.update({ keep: pick || FieldValue.delete() });
 });
 
 /* ---------- phone notifications ---------- */
