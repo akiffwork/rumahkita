@@ -1661,7 +1661,8 @@ document.addEventListener('click', e => { const b = e.target.closest('#kSignOut'
  if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to sign out'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Sign out'; } }, 4000); return; }
  closeSheet(); signOut(); setTimeout(() => toast('Signed out.', {icon: 'ok'}), 300); });
 /* ---------- Rumah Kita: Lite and Plus ----------
-   Inserted into app.js after families.js by tools/sync-household.py. Every household starts on Lite.
+   Inserted into app.js after families.js by tools/sync-household.py. Every new household gets a free month of Plus
+   (kita/trial.js, functions trialStart), then Lite unless they pay.
    Plus is switched on per household by a Rumah Kita admin (households/{id}.plan), never by the family.
    Lite: up to 2 adults, notes, chores (no points/rewards), groceries (no prices), calendar, meals, lists,
    the household budget, LITE_BILLS commitments, LITE_GOALS savings goal, a 7-day bin.
@@ -1755,7 +1756,7 @@ document.addEventListener('click', e => { if (isPlus()) return; const t = e.targ
  if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
  if (t.dataset.scope !== 'home') { e.preventDefault(); e.stopImmediatePropagation(); plusSheet('mine'); } }, true);
 
-function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>' : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
+function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (hhDoc.trial === true && plusUntilTxt() ? 'Free trial until ' + plusUntilTxt() + ' (' + Math.max(1, Math.ceil((hhDoc.plusUntil.toMillis() - Date.now()) / 864e5)) + ' days left). ' : plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? (hhDoc.trial === true ? '<button type="button" class="btn sm" data-plus="trial">Keep Plus</button>' : '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>') : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
 
 // Rumah Kita admins: every household and its plan.
 let kitaHHs = [], kitaHHL = false;
@@ -2244,6 +2245,28 @@ function kcnSweep(){ if (!('serviceWorker' in navigator) || !loaded || kcnSweep.
    if ((!c && Date.now() - (n.timestamp || 0) > 120000) || (c && !choreOpen(c)) || (c && me && c.who && c.who !== me) || (c && (c.done || []).some(e => !e.missed && e.d >= since))) n.close(); }); })
   .catch(() => {}).finally(() => { kcnSweep.busy = false; }); }
 const _renderCN = render; render = (...a) => { const r = _renderCN(...a); try { kcnSweep(); } catch(e) {} return r; };
+
+/* ---------- Rumah Kita: one free month of Plus for every new home ----------
+   Akeep: a newly joined family gets Plus free for a month, with a countdown; if they don't buy, back to Lite.
+   functions trialStart turns a new household to {plan: 'plus', plusUntil: +30 days, trial: true}; plusExpire
+   moves it back to Lite when plusUntil passes (trial stays true, so we can say the trial ended); paying
+   clears trial and adds the paid months after the trial's last day. */
+const ktUntil = () => hhDoc && hhDoc.plusUntil && hhDoc.plusUntil.toMillis ? hhDoc.plusUntil.toMillis() : 0;
+const ktOn = () => KITA && !!hhDoc && hhDoc.trial === true && hhDoc.plan === 'plus' && ktUntil() > Date.now();
+const ktLeft = () => Math.max(1, Math.ceil((ktUntil() - Date.now()) / 864e5));
+const ktEnded = () => KITA && !!hhDoc && hhDoc.trial === true && hhDoc.plan !== 'plus';
+const ktEndSeen = () => { try { return localStorage.getItem('rk:trialEnd:' + HH) === '1'; } catch(e) { return false; } };
+function ktCard(){ const n = ktLeft(), pct = Math.round(Math.min(30, n) / 30 * 100), soon = n <= 7;
+ return '<div class="card ktrial' + (soon ? ' soon' : '') + '"><div class="kthead"><span class="plustag">' + PLUS_I + 'Plus</span><b>Free trial: ' + n + ' day' + (n === 1 ? '' : 's') + ' left</b></div>'
+  + '<div class="ktbar"><i style="width:' + pct + '%"></i></div>'
+  + '<p class="note" style="margin:6px 0 0">' + (soon ? 'On ' + esc(plusUntilTxt()) + ' your home goes back to Lite. Keep kids, your own money, House and Tax by staying on Plus.' : 'Everything in Plus is on for your whole home until ' + esc(plusUntilTxt()) + '. Try the kids view, House and Tax.') + '</p>'
+  + '<div class="kfoot"><span></span>' + (hhIsAdmin() ? '<button type="button" class="btn sm" data-plus="trial">Keep Plus</button>' : '<span class="m">Ask ' + esc(kitaOwnerName()) + ' to keep Plus</span>') + '</div></div>'; }
+function ktEndCard(){ return '<div class="card ktrial"><div class="kthead"><span class="plustag">' + PLUS_I + 'Plus</span><b>Your free month of Plus has ended</b></div>'
+  + '<p class="note" style="margin:6px 0 0">Your home is on Lite now. Nothing you saved is lost: it comes back when you get Plus.</p>'
+  + '<div class="kfoot"><button type="button" class="link" data-kt="ok">OK</button>' + (hhIsAdmin() ? '<button type="button" class="btn sm" data-plus="trial">Get Plus</button>' : '') + '</div></div>'; }
+const _vHomeT = vHome; vHome = (...a) => { const h = _vHomeT(...a); if (mode !== 'db' || kidMode()) return h;
+ return ktOn() ? ktCard() + h : ktEnded() && !ktEndSeen() ? ktEndCard() + h : h; };
+document.addEventListener('click', e => { const b = e.target.closest('[data-kt]'); if (!b) return; e.preventDefault(); try { localStorage.setItem('rk:trialEnd:' + HH, '1'); } catch(er) {} render(); });
 
 /* ---------- boot ---------- */
 ui.month = ym(today()); ui.calMonth = ui.month; route();

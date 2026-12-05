@@ -9,6 +9,7 @@ rules_version = '2';
 //     kids    = members who are children on their own account (Plus only). They see only the kids view's data.
 //     plan    = 'lite' or 'plus'. Only Rumah Kita admins and the payment server change it.
 //     plusUntil = paid-up date, written only by the payment server.
+//     trial   = true while (or after) the free first month of Plus; set by trialStart, cleared on payment.
 //   interest/{email}                    "Want to try" sign-ups from the sign-in page: anyone may add one
 //                                       (once per email), only Rumah Kita admins read or delete them.
 //   paykeys/{key}                       {h, email}: the home of a private auto-log link (payIn reads it).
@@ -78,6 +79,7 @@ service cloud.firestore {
         && request.resource.data.owner == resource.data.owner
         && request.resource.data.plan == resource.data.plan
         && request.resource.data.get('plusUntil', null) == resource.data.get('plusUntil', null)
+        && request.resource.data.get('trial', null) == resource.data.get('trial', null)
         && request.resource.data.owner in request.resource.data.admins
         && request.resource.data.admins.toSet().difference(request.resource.data.members.toSet()).size() == 0
         && (request.resource.data.members.size() <= (resource.data.plan == 'plus' ? 12 : 2) || shrinks('members'))
