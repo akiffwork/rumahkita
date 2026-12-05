@@ -28,7 +28,7 @@ function kdToken(){ if (kdFresh()) return Promise.resolve(kdTok);
   kdTC.requestAccessToken({prompt: kdAsked() ? '' : 'consent', login_hint: em()}); })); }
 async function kdReq(url, opt){ const r = await fetch(url, {...opt, headers: {Authorization: 'Bearer ' + kdTok, ...((opt || {}).headers || {})}});
  if (r.status === 401) { kdTok = null; throw {code: 'expired'}; } if (!r.ok) throw {code: 'http_' + r.status}; return r; }
-const kdFolder = async name => (await (await kdReq(KD_API + '?fields=id,webViewLink', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, mimeType: 'application/vnd.google-apps.folder'})})).json());
+const kdFolder = async (name, parent) => (await (await kdReq(KD_API + '?fields=id,webViewLink', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, mimeType: 'application/vnd.google-apps.folder', ...(parent ? {parents: [parent]} : {})})})).json());
 async function kdUpload(parent, blob, type, name){ const fd = new FormData();
  fd.append('metadata', new Blob([JSON.stringify({name, parents: [parent], mimeType: type})], {type: 'application/json'})); fd.append('file', blob);
  const j = await (await kdReq(KD_UP + '?uploadType=multipart&fields=id,webViewLink', {method: 'POST', body: fd})).json();
@@ -70,7 +70,8 @@ function kdPatch(fid, extra){ COLS.forEach(c => (S[c] || []).forEach(doc => Obje
 const kdDelChunks = (f, n) => { for (let i = 0; i < n; i++) guard(FB.deleteDoc(f.priv ? DP('files', f.id + '_' + i) : D('files', f.id + '_' + i))); };
 async function kdFlush(){ if (kdBusy || !kdOn() || !navigator.onLine) return; const list = await kdQAll(); if (!list.length) return kdQCount();
  kdBusy = true; let n = 0;
- try { await kdToken(); for (const x of list) { try { const up = await kdUpload(await kdParent(x.priv), x.blob, x.type, x.name);
+ try { await kdToken(); for (const x of list) { try { if (x.kind) { if (await kdNoteUp(x)) { await kdQ('readwrite', s => s.delete(x.id)); n++; } continue; }
+   const up = await kdUpload(await kdParent(x.priv), x.blob, x.type, x.name);
    // A PDF waited in Firebase whole; once it is in Drive only the link is kept.
    if (x.pdf) { kdPatch(x.id, {...up, n: 0}); kdDelChunks({id: x.id, priv: x.priv}, x.n || 0); } else kdPatch(x.id, up);
    await kdQ('readwrite', s => s.delete(x.id)); n++; } catch(e) { if (e.code === 'expired' || e.code === 'nofolder') throw e; } }
@@ -98,18 +99,18 @@ const _wireAttachD = wireAttach; wireAttach = f => { const r = _wireAttachD(f); 
 
 /* Moving photos that are already in Firebase (from before Drive was connected). */
 const kdOld = () => { const out = new Map(); COLS.forEach(c => (S[c] || []).forEach(doc => JSON.stringify(doc, (k, x) => { if (x && typeof x === 'object' && !Array.isArray(x) && x.id && x.n > 0 && !x.drive && !x.pv && x.type && !doc.ex) out.set(x.id, x); return x; }))); return [...out.values()]; };
-async function kdMoveOld(){ const list = kdOld(); if (!list.length) return; let n = 0; const t = toast('Moving ' + list.length + ' photo' + (list.length === 1 ? '' : 's') + ' to Google Drive...', {icon: 'busy', ms: 60000});
+async function kdMoveOld(){ const list = kdOld(); if (!list.length) return kdMoveNotes(); let n = 0; const t = toast('Moving ' + list.length + ' photo' + (list.length === 1 ? '' : 's') + ' to Google Drive...', {icon: 'busy', ms: 60000});
  try { await kdToken(); for (const f of list) { try { const blob = await (await fetch(await _getFileUrlD(f))).blob(); const up = await kdUpload(await kdParent(f.priv), blob, f.type, f.name || 'photo');
    if (f.type === 'application/pdf') { kdPatch(f.id, {...up, n: 0, pv: 1}); kdDelChunks(f, f.n); }
    else { const p = await _putFileD(await shrink(await loadImg(blob), 1000, .68), f.type, f.name, f.thumb, f.priv); kdPatch(f.id, {...up, id: p.id, n: p.n, pv: 1}); kdDelChunks(f, f.n); }
    n++; } catch(e) { if (e.code === 'expired' || e.code === 'nofolder') throw e; } }
-  t.update(n + ' photo' + (n === 1 ? '' : 's') + ' moved. Firebase now keeps only small previews.', {icon: 'ok'}); kdShare(); }
+  t.update(n + ' photo' + (n === 1 ? '' : 's') + ' moved. Firebase now keeps only small previews.', {icon: 'ok'}); kdShare(); kdMoveNotes(); }
  catch(e) { t.update(kdErr(e), {icon: 'err'}); } }
 
 /* Household sheet: the Drive row. Home: a banner while originals wait on this phone. */
-function kdRow(){ if (!kdOn()) return ''; const c = kdCfg(), admin = hhIsAdmin(), old = admin ? kdOld().length : 0;
+function kdRow(){ if (!kdOn()) return ''; const c = kdCfg(), admin = hhIsAdmin(), old = admin ? kdOld().length + kdOldNotes().length : 0;
  let h = '<label>Photos in Google Drive</label>';
- if (!c.id) return h + '<div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">' + (admin ? 'Keep receipt and chore photos in your own Google Drive. The app makes a "Rumah Kita" folder and shares it with your family. The app keeps small previews.' : 'The owner of this home can connect Google Drive for photos.') + '</div></div>' + (admin ? '<button type="button" class="btn" data-kd="connect">Connect</button>' : '') + '</div>';
+ if (!c.id) return h + '<div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">' + (admin ? 'Keep receipts, chore photos, selfies and Memories in your own Google Drive. The app makes a "Rumah Kita" folder and shares it with your family. The app keeps small previews.' : 'The owner of this home can connect Google Drive for photos.') + '</div></div>' + (admin ? '<button type="button" class="btn" data-kd="connect">Connect</button>' : '') + '</div>';
  if (!kdUsable()) return h + '<div class="row" style="border:0;padding-top:0"><div class="main"><div class="m">' + esc(c.by || 'The owner') + ' shared a "Rumah Kita" folder with you. Pick it once on this phone so your photos go there too.</div></div><button type="button" class="btn" data-kd="pick">Pick folder</button></div>';
  return h + '<div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + esc(c.name || 'Rumah Kita') + (c.by === em() ? ' · in your Drive' : ' · shared by ' + esc(c.by)) + '</div><div class="m">New photos go there. The app keeps small previews.' + (kdQn ? ' ' + kdQn + ' waiting on this phone.' : '') + '</div></div><a class="btn ghost" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a></div>'
   + (kdQn ? '<button type="button" class="btn" data-kd="flush">Send ' + kdQn + ' now</button> ' : '') + (old ? '<button type="button" class="btn ghost" data-kd="move">Move ' + old + ' older photo' + (old === 1 ? '' : 's') + ' to Drive</button>' : ''); }
@@ -119,3 +120,68 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kd]'
  if (v === 'connect') kdConnect(); else if (v === 'pick') kdPick(); else if (v === 'flush') kdFlush(); else if (v === 'move') { closeSheet(); kdMoveOld(); } });
 // Count what is waiting once the household has loaded, and share with anyone new while we may.
 let kdBoot = false; const _renderD = render; render = (...a) => { const r = _renderD(...a); if (!kdBoot && kdOn() && loaded) { kdBoot = true; kdQCount(); } return r; };
+
+/* Selfies and Memories. Notes keep their 640 px selfie in the app (it shows on every phone straight away).
+   The full-size selfie also goes to "Rumah Kita/Selfies", and every note saved to Memories goes to
+   "Rumah Kita/Memories" as a picture: the polaroid or sticky note with its words, who sent it and when.
+   The note remembers them in sdrive / mdrive = {drive, link}. A phone that cannot reach Drive keeps them
+   waiting with the other photos. Only phones that may add to the family folder send them, so nothing is sent twice. */
+let kdSelfie = null;
+document.addEventListener('change', e => { const i = e.target; if (i && i.matches && i.matches('#sheetForm .nsel input[type=file]') && i.files && i.files[0]) kdSelfie = i.files[0]; }, true);
+const _noteFormD = noteForm; noteForm = (...a) => { kdSelfie = null; return _noteFormD(...a); };
+const kdSubKey = {sel: 'sel', mem: 'mem'}, kdSubName = {sel: 'Selfies', mem: 'Memories'};
+// The Selfies / Memories folder inside the family folder, made the first time it is needed.
+async function kdSub(kind){ const c = kdCfg(), k = kdSubKey[kind]; if (c[k]) return c[k]; if (!kdUsable()) throw {code: 'nofolder'};
+ try { const f = await kdFolder(kdSubName[kind], c.id); await api.set('settings', 'home', {...strip(settings()), kdrive: {...kdCfg(), [k]: f.id}}); return f.id; } catch(e) { if (e.code === 'expired') throw e; return c.id; } }
+const kdNoteOf = x => (S.notes || []).find(n => x.nid ? n.id === x.nid : n.dk === x.dk);
+// Upload one waiting selfie or memory. Returns true when it is in Drive (or the note is gone).
+async function kdNoteUp(x){ if (!kdNoteOf(x) && x.dk && !x.tries) { x.tries = 1; await new Promise(r => setTimeout(r, 4000)); }
+ const n0 = kdNoteOf(x); if (!n0 && (x.nid || x.tries)) return true;
+ let up; try { up = await kdUpload(await kdSub(x.kind), x.blob, 'image/jpeg', x.name); }
+ catch(e) { if (e.code === 'expired' || e.code === 'nofolder') throw e; up = await kdUpload(kdCfg().id, x.blob, 'image/jpeg', x.name); }
+ const n = kdNoteOf(x); if (n) api.upd('notes', n.id, {[x.kind === 'sel' ? 'sdrive' : 'mdrive']: up}); return true; }
+async function kdNoteSend(x){ x = {id: 'note:' + x.kind + ':' + (x.nid || x.dk), hh: HH, by: em(), ...x};
+ if (kdFresh() || kdAsked()) { try { await kdToken(); if (await kdNoteUp(x)) return; } catch(e) {} }
+ try { await kdQ('readwrite', s => s.put(x)); } catch(e) {} kdQCount(); }
+const kdStamp = at => { const d = at ? new Date(at) : new Date(), p = k => d.toLocaleString('en-CA', {timeZone: 'Asia/Kuala_Lumpur', ...k});
+ return p({year: 'numeric', month: '2-digit', day: '2-digit'}) + ' ' + p({hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).replace(':', ''); };
+const kdFile = (what, n) => (what + ' ' + kdStamp(n.at) + ' ' + (mName(n.from) || '')).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.jpg';
+const kdBlob = url => fetch(url).then(r => r.blob());
+const _apiAddDN = api.add; api.add = (c, d, ...a) => {
+ if (c === 'notes' && d && d.photo && kdOn() && kdUsable() && !d.ex) { const dk = rid(), orig = kdSelfie; kdSelfie = null; d = {...d, dk};
+  const r = _apiAddDN.call(api, c, d, ...a);
+  (async () => { let b = null; try { b = orig ? await shrink(await loadImg(orig), 2048, .86) : null; } catch(e) {} if (!b) b = await kdBlob(d.photo);
+   kdNoteSend({kind: 'sel', dk, blob: b, name: kdFile('Selfie', d)}); })().catch(() => {});
+  return r; }
+ return _apiAddDN.call(api, c, d, ...a); };
+// A Memory as a picture: a polaroid for a selfie, a sticky note for words only.
+function kdWrap(g, text, w){ const out = []; String(text || '').split('\n').forEach(par => { let line = ''; par.split(/\s+/).forEach(wd => { const t = line ? line + ' ' + wd : wd; if (g.measureText(t).width > w && line) { out.push(line); line = wd; } else line = t; }); out.push(line); }); return out; }
+async function kdCard(n){ const W = 1080, P = 64, ff = getComputedStyle(document.body).fontFamily || 'sans-serif', ph = okNotePhoto(n.photo);
+ let img = null; if (ph) { try { img = await loadImg(await kdBlob(n.photo)); } catch(e) {} }
+ const c = document.createElement('canvas'), g = c.getContext('2d'), tw = W - P * 2, fs = img ? 44 : 60;
+ g.font = '500 ' + fs + 'px ' + ff; const lines = kdWrap(g, n.text, tw).slice(0, img ? 6 : 14);
+ const top = img ? P + tw : P + 40, H = Math.max(img ? 0 : W, top + (lines.filter(Boolean).length ? 40 + lines.length * fs * 1.35 : 0) + 150);
+ c.width = W; c.height = Math.round(H);
+ g.fillStyle = img ? '#fffdf8' : NOTE_COL[(n.color || 0) % NOTE_COL.length]; g.fillRect(0, 0, W, c.height);
+ if (img) { const k = Math.min(img.naturalWidth, img.naturalHeight); g.drawImage(img, (img.naturalWidth - k) / 2, (img.naturalHeight - k) / 3, k, k, P, P, tw, tw); }
+ g.fillStyle = '#3b2a22'; g.font = '500 ' + fs + 'px ' + ff; g.textBaseline = 'top';
+ let y = top + (img ? 44 : 40); lines.forEach(l => { g.fillText(l, P, y); y += fs * 1.35; });
+ const when = n.at ? new Date(n.at).toLocaleDateString('en-MY', {timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric'}) : '';
+ const foot = [(mName(n.from) || '') + ' → ' + (n.to ? mName(n.to) : 'Everyone'), when, n.geo && n.geo.place].filter(Boolean).join(' · ');
+ g.font = '400 30px ' + ff; g.fillStyle = 'rgba(59,42,34,.62)'; g.fillText(foot, P, c.height - P - 34);
+ g.font = '700 30px ' + ff; g.textAlign = 'right'; g.fillStyle = 'rgba(59,42,34,.45)'; g.fillText((settings().name || 'Rumah Kita').trim(), W - P, c.height - P - 34);
+ return new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)); }
+const _noteSaveD = noteSave; noteSave = (n, on, ...a) => { const r = _noteSaveD(n, on, ...a);
+ if (on && n && !n.mdrive && !n.ex && kdOn() && kdUsable()) kdCard(n).then(b => b && kdNoteSend({kind: 'mem', nid: n.id, blob: b, name: kdFile('Memory', n)})).catch(() => {});
+ return r; };
+// Older selfies and Memories, from before Drive was connected (the 640 px selfie is the best copy left).
+const kdOldNotes = () => (S.notes || []).filter(n => !n.ex && ((okNotePhoto(n.photo) && !n.sdrive) || (n.saved && !n.mdrive && !(n.replyTo && byId('notes', n.replyTo)))));
+async function kdMoveNotes(){ const list = kdOldNotes(); if (!list.length || !kdUsable()) return; let k = 0; const t = toast('Sending selfies and Memories to Google Drive...', {icon: 'busy', ms: 60000});
+ try { await kdToken(); for (const n of list) { try {
+   if (okNotePhoto(n.photo) && !n.sdrive) { await kdNoteUp({kind: 'sel', nid: n.id, blob: await kdBlob(n.photo), name: kdFile('Selfie', n)}); k++; }
+   if (n.saved && !n.mdrive && !(n.replyTo && byId('notes', n.replyTo))) { const b = await kdCard(n); if (b) { await kdNoteUp({kind: 'mem', nid: n.id, blob: b, name: kdFile('Memory', n)}); k++; } }
+  } catch(e) { if (e.code === 'expired' || e.code === 'nofolder') throw e; } }
+  t.update(k + ' selfie' + (k === 1 ? '' : 's') + ' and Memories sent to Google Drive.', {icon: 'ok'}); }
+ catch(e) { t.update(kdErr(e), {icon: 'err'}); } }
+// Memories sheet: a link to the Drive folder.
+const _memoriesFormD = memoriesForm; memoriesForm = (...a) => { const r = _memoriesFormD(...a); try { const c = kdCfg(); if (kdOn() && c.mem && !$('#kdMem')) $('#sheetBody').insertAdjacentHTML('beforeend', '<p class="note" id="kdMem">Also kept in Google Drive. <a class="link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/' + esc(c.mem) + '">Open Memories folder</a></p>'); } catch(e) {} return r; };
