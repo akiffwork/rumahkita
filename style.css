@@ -399,3 +399,24 @@ nav .lockp::after{content:'';position:absolute;top:6px;right:calc(50% - 18px);wi
 .ngeo{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nview .ngeo{font-size:13px;margin-top:8px}
 .ngeo-f{margin-top:4px}
+
+/* Setup guide */
+.kguide .bar{margin:0 0 10px}
+.kstep{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 2px;color:var(--ink);font:inherit;cursor:pointer}
+.kstep:disabled{cursor:default}
+.kstep .kck{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:800;color:var(--onP)}
+.kstep.done .kck{background:var(--sage);border-color:var(--sage)}
+.kstep.done b{color:var(--muted);font-weight:600;text-decoration:line-through;text-decoration-color:var(--line)}
+.kstep.next .kck{border-color:var(--pandan)}
+.kstep .kt{flex:1;min-width:0}
+.kstep .kt b{display:block;font-size:15px}
+.kstep .kt span{display:block;font-size:13px;color:var(--muted);margin-top:1px}
+.kstep .kgo{flex:none;background:var(--pandan);color:var(--onP);border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px}
+.kfoot{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+.kpulse{position:relative;animation:kglow 1.8s ease-out infinite;border-radius:14px}
+nav.tabs a.kpulse{animation:none}
+nav.tabs a.kpulse::before{content:"";position:absolute;top:4px;left:50%;width:34px;height:34px;margin-left:-17px;border-radius:50%;background:var(--pandan);opacity:.0;animation:kring 1.8s ease-out infinite;pointer-events:none}
+nav.tabs a.kpulse::after{content:"";position:absolute;top:6px;left:calc(50% + 10px);width:10px;height:10px;border-radius:50%;background:var(--pandan);box-shadow:0 0 0 2px var(--card)}
+@keyframes kglow{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pandan) 55%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes kring{0%{transform:scale(.6);opacity:.35}80%{transform:scale(1.5);opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.kpulse,nav.tabs a.kpulse::before{animation:none}.kpulse{box-shadow:0 0 0 3px var(--pandan)}}
