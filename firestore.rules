@@ -9,6 +9,8 @@ rules_version = '2';
 //     kids    = members who are children on their own account (Plus only). They see only the kids view's data.
 //     plan    = 'lite' or 'plus'. Only Rumah Kita admins and the payment server change it.
 //     plusUntil = paid-up date, written only by the payment server.
+//   interest/{email}                    "Want to try" sign-ups from the sign-in page: anyone may add one
+//                                       (once per email), only Rumah Kita admins read or delete them.
 //   payments/{id}                       server only (no rule = no access).
 //   households/{h}/people/{email}/...   private to that one person (income, private money, payment inbox).
 service cloud.firestore {
@@ -28,6 +30,19 @@ service cloud.firestore {
     match /rumahConfig/admins {
       allow get: if signedIn() && em() in resource.data.emails;
       allow list, write: if false;
+    }
+
+    match /interest/{email} {
+      allow create: if email == email.lower() && email.size() < 120 && email.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$')
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'home', 'at'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'phone', 'at'])
+        && request.resource.data.email == email
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string && request.resource.data.phone.matches('^[+]?[0-9]{9,15}$')
+        && (!('home' in request.resource.data) || (request.resource.data.home is string && request.resource.data.home.size() <= 80))
+        && request.resource.data.at == request.time;
+      allow read, delete: if kitaAdmin();
+      allow update: if false;
     }
 
     match /invites/{email} {

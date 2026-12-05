@@ -430,3 +430,5 @@ body.kadmin:not(.kid) nav.tabs .wrap{grid-template-columns:repeat(5,minmax(0,1fr
 .kinvrow input{flex:1;min-width:0}
 .kinvrow .btn{flex:none}
 body.onadmin #fab{display:none}
+.kisteps{margin:4px 0 0;padding-left:20px;font-size:14px;line-height:1.55}
+.kisteps li{margin:2px 0}
