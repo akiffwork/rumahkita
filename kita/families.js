@@ -127,3 +127,10 @@ const _addMemberK = addMember; addMember = f => { const ei = f && f.newe; const 
   if (S.members.some(m => (m.email || '').toLowerCase() === v)) { toast(v + ' is already in the family', {icon: 'info'}); return; } }
  kitaNewE = v; try { _addMemberK(f); } finally { kitaNewE = ''; } if (ei) ei.value = ''; if (v) kitaSyncKids(); };
 const _apiAddK = api.add; api.add = (c, d, ...a) => { if (c === 'members' && kitaNewE && d && !d.email) d = {...d, email: kitaNewE}; return _apiAddK.call(api, c, d, ...a); };
+
+// Me: a clear Sign out button at the bottom (the old one was a small link in the text). Asks once to confirm.
+const _meFormK = meForm; meForm = (...a) => { const r = _meFormK(...a); try { if (KITA && user && !kidMode() && !$('#kSignOut')) { const b = $('#sheetBody');
+ if (b) b.insertAdjacentHTML('beforeend', '<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><button type="button" class="btn ghost" id="kSignOut" style="width:100%">Sign out</button><p class="note" style="text-align:center">Signed in as ' + esc(user.email) + '. Your home stays as it is; sign in again any time.</p></div>'); } } catch(e) {} return r; };
+document.addEventListener('click', e => { const b = e.target.closest('#kSignOut'); if (!b) return; e.preventDefault();
+ if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to sign out'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Sign out'; } }, 4000); return; }
+ closeSheet(); signOut(); setTimeout(() => toast('Signed out.', {icon: 'ok'}), 300); });
