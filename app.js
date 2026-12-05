@@ -2210,7 +2210,7 @@ document.addEventListener('click', async e => { const b = e.target.closest('[dat
    in that person's private "Payments to log". Each person's private link is ?k=<key>; the server finds the home
    through paykeys/<key> {h, email}, written here next to the household's own paykeys/<key>, so no email is in the link.
    The household's Rumah Android app (com.akiffwork.rumah) is not Rumah Kita's, so its Connect button and download
-   banner are taken out. No MacroDroid (Akeep's call): Android gets it from the Rumah Kita app's own reader (to come),
+   banner are taken out. No MacroDroid (Akeep's call), and no Android reader for now:
    iPhone uses a Shortcuts automation. Lite sees the Plus sheet. */
 PLUS.autolog = ['Auto-log payments', 'Pay by bank QR or card and the amount lands in Payments to log by itself. You just pick the category.'];
 const _makePayKeyA = makePayKey; makePayKey = async (...a) => { const old = myMoney.payKey, k = await _makePayKeyA(...a);
@@ -2224,7 +2224,7 @@ const _payAlertsFormA = payAlertsForm; payAlertsForm = (...a) => { if (KITA && !
   b.querySelectorAll('.banner').forEach(x => { if (x.querySelector('a[href*="Rumah.apk"]')) x.remove(); });
   b.querySelectorAll('details').forEach(d => { if (/MacroDroid/.test(d.querySelector('summary')?.textContent || '')) d.remove(); });
   const link = [...b.querySelectorAll('b')].find(x => x.textContent === 'Your private link');
-  if (link && /Android/i.test(navigator.userAgent)) link.insertAdjacentHTML('beforebegin', '<div class="banner" style="font-size:13px"><b>Android:</b> the Rumah Kita app will read your bank notifications by itself, with one tap on Connect. It is on its way. Until then, the link below works for a test.</div>');
+  if (link && /Android/i.test(navigator.userAgent)) link.insertAdjacentHTML('beforebegin', '<div class="banner" style="font-size:13px"><b>Android:</b> automatic logging from bank notifications is not available on Android yet. You can still use the Test button, or add payments by hand.</div>');
   b.querySelectorAll('p.note, .m').forEach(p => { p.innerHTML = p.innerHTML.replace(/\bRumah(?! Kita)\b/g, 'Rumah Kita'); });
  } } catch(e) {}
  return r; };
