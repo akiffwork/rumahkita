@@ -53,7 +53,11 @@ a = sub(a, "  unsubs.push(...COLS.map(c => FB.onSnapshot(P(c),", "  unsubs.push(
 a = sub(a, "   denied)));\n });\n})();", "   denied)));\n  kitaListen(unsubs);\n }\n kitaStart = () => { mode = 'loading'; render(); listen(user); };\n})();", label='boot end')
 # Sign-in card: Rumah Kita families are invited on WhatsApp and sign in with the Google email they gave.
 a = sub(a, "Sign in with your Google account to see and edit the household. Only family accounts are let in.", "Sign in with the Google account your family uses. Invited? Use the Google email you gave us on WhatsApp.", label='signin text')
-fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js', 'wish.js', 'install.js', 'autolog.js', 'chorenote.js', 'trial.js', 'pause.js', 'diet.js', 'homeorder.js'))
+# Tax can be private (kita/taxscope.js): a private spending entry may keep its tax receipt, which takes its For.
+a = sub(a, "const tOn = f.tx && f.tx.checked; if (tOn && d.priv) { $('#txMsg').textContent = 'Tax receipts are seen by both of you. Choose \"Just me, shared\" or Household to keep this as a tax receipt.'; return false; }", "const tOn = f.tx && f.tx.checked;", label='private tax ok')
+a = sub(a, "who: f.twho.value, spendId: sid, file:", "who: f.twho.value, spendId: sid, ...(KITA ? {scope: d.scope || 'home', owner: d.owner || '', priv: !!d.priv} : {}), file:", label='tax takes spend scope')
+a = sub(a, "   if (cur) api.upd('tax', cur.id, td); else {", "   if (cur && KITA && !!cur.priv !== !!td.priv) saveItem('tax', cur, td); else if (cur) api.upd('tax', cur.id, td); else {", label='tax moves with spend')
+fam = ''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in ('families.js', 'plus.js', 'look.js', 'geo.js', 'guide.js', 'admin.js', 'drive.js', 'wish.js', 'install.js', 'autolog.js', 'chorenote.js', 'trial.js', 'pause.js', 'diet.js', 'homeorder.js', 'taxscope.js'))
 a = sub(a, "/* ---------- boot ---------- */", fam + "\n/* ---------- boot ---------- */", label='families insert')
 a = sub(a, "rumah-chores", "rk-chores", 'all')
 a = sub(a, 'placeholder="e.g. Rumah Akeep"', 'placeholder="e.g. Rumah Ali"', label='name placeholder')
