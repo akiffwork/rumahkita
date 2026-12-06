@@ -56,6 +56,8 @@ function kwCsv(){ const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"'
  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'rumahkita-want-to-try-' + today() + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 document.addEventListener('click', e => { if (e.target.closest('[data-kwdl]')) { e.preventDefault(); kwCsv(); return; }
  const b = e.target.closest('[data-kwinv]'); if (!b || !kitaSuper) return; e.preventDefault(); const id = b.dataset.kwinv, x = kwList.find(y => y.id === id) || {};
+ // Nothing is invited without a deliberate second tap (Akeep wants full control over who gets in).
+ if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to invite'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Invite'; } }, 4000); return; }
  const wa = kwWaOpen(x.phone, x.name, id);
  FB.setDoc(FB.doc(fs, 'invites', id), {by: em(), at: new Date().toISOString(), note: 'From Want to try', ...(x.phone ? {phone: x.phone, name: x.name || ''} : {})})
   .then(() => toast(wa ? id + ' can start a household. Send the WhatsApp message that just opened.' : id + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000})).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); });
