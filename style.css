@@ -513,3 +513,24 @@ body.ondwiz #fab{display:none}
 .dres .btn.dw{background:var(--sage);color:#fff;box-shadow:0 3px 0 color-mix(in srgb,var(--sage) 65%,#000)}
 .dres .btn.dk{color:var(--chili)}
 @media (max-width:360px){.dres .btn{font-size:14px;padding:12px 2px}}
+
+/* Arrange Home (kita/homeorder.js) */
+.hoarr { text-align: center; margin: 4px 0 18px; font-size: 13px; }
+.hoarr .link { font-size: 14px; }
+body.hoon #fab { display: none; }
+.hobar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px 10px 16px; margin-bottom: 14px; box-shadow: 0 8px 18px -10px var(--shade); }
+.hobtns { display: flex; gap: 8px; flex: none; }
+.hogrp { margin-bottom: 12px; border: 2px dashed var(--line); border-radius: 20px; background: var(--bg); position: relative; }
+.hogrp.drag { z-index: 6; border-style: solid; border-color: var(--pandan); box-shadow: 0 16px 30px -10px var(--shade); }
+.hoctl { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.hoctl b { flex: 1; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hodrag { color: var(--muted); font-size: 18px; line-height: 1; }
+.hob, .hos { min-width: 34px; min-height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.hob:disabled { opacity: .3; cursor: default; }
+.hos { min-width: 54px; font-size: 12px; padding: 0 8px; }
+.hogrp.off .hos { background: var(--pandan); border-color: var(--pandan); color: var(--onP); }
+.hobody { pointer-events: none; max-height: 100px; overflow: hidden; padding: 0 6px; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.hobody > * { margin-bottom: 0; }
+.hogrp.off .hobody { opacity: .35; }
+.hogrp.off b { color: var(--muted); text-decoration: line-through; }
+#main > .card, #main > details.card { -webkit-touch-callout: none; }
