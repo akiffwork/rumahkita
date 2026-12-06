@@ -142,3 +142,13 @@ body.ondwiz #fab{display:none}
 .dres .btn.dw{background:var(--sage);color:#fff;box-shadow:0 3px 0 color-mix(in srgb,var(--sage) 65%,#000)}
 .dres .btn.dk{color:var(--chili)}
 @media (max-width:360px){.dres .btn{font-size:14px;padding:12px 2px}}
+
+/* Arrange Home (kita/homeorder.js) */
+.hoarr { text-align: center; margin: 4px 0 18px; }
+.hoarr .link { font-size: 14px; }
+.hor { gap: 6px; }
+.hor.off .t { color: var(--muted); }
+.hob, .hos { min-width: 40px; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.hob:disabled { opacity: .3; cursor: default; }
+.hos { min-width: 62px; font-size: 13px; padding: 0 8px; }
+.hos:not(.on) { background: var(--pandan); border-color: var(--pandan); color: var(--onP); }
