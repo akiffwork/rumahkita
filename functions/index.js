@@ -4,6 +4,7 @@
 // Phone notifications (every family, Lite and Plus), same as the household app:
 //   choreAssigned  a chore given to someone (newFor) pushes to that person's phones.
 //   choreNudge     (1 pm, 8 pm) open chores due today or late push again to the person they are for.
+//   wishAdded      someone fills in Want to try: push to Rumah Kita admins' phones.
 //   noteAdded      a new note pushes to the person it is for, or everyone else in the home.
 // Phones save their push token in households/<h>/tokens/<token> {member, email}.
 //
@@ -193,6 +194,27 @@ exports.choreNudge = functions.region(REGION).pubsub.schedule('0 13,20 * * *').t
     }
   }
   console.log('choreNudge', t, sent);
+});
+
+// Akeep: a push to every Rumah Kita admin's phones when someone fills in Want to try on the sign-in page.
+// Admins are rumahConfig/admins.emails; their phones are the tokens saved with their email in any home they're in.
+exports.wishAdded = functions.region(REGION).firestore.document('interest/{email}').onCreate(async snap => {
+  const w = snap.data() || {};
+  const a = await db.doc('rumahConfig/admins').get(); const admins = ((a.exists && a.data().emails) || []).map(e => String(e).toLowerCase());
+  const tokens = new Map(); // token -> its doc path
+  for (const em of admins) {
+    const hs = await db.collection('households').where('members', 'array-contains', em).get();
+    for (const h of hs.docs) { const t = await h.ref.collection('tokens').where('email', '==', em).get(); t.docs.forEach(d => tokens.set(d.id, d.ref)); }
+  }
+  if (!tokens.size) return;
+  const list = [...tokens.keys()], total = (await db.collection('interest').count().get()).data().count;
+  const res = await admin.messaging().sendEachForMulticast({ tokens: list,
+    data: { title: `New "Want to try": ${String(w.name || snap.id).slice(0, 40)}`,
+      body: `${w.home ? String(w.home).slice(0, 60) + ' · ' : ''}${total} on the list now. Tap to see it in Admin.`,
+      url: './#admin', tag: `wish-${snap.id}`, always: '1' },
+    webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
+  await Promise.all(res.responses.map((r, i) => !r.success && DEAD.test((r.error && r.error.code) || '') ? tokens.get(list[i]).delete() : null));
+  console.log('wishAdded', snap.id, 'phones', list.length, 'sent', res.successCount, res.responses.map(r => r.error && r.error.code).filter(Boolean).join(','));
 });
 
 // Sends a push when someone leaves a note. `to` is a member id, or '' for everyone except the writer.
