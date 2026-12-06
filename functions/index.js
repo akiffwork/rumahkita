@@ -199,8 +199,8 @@ exports.choreNudge = functions.region(REGION).pubsub.schedule('0 13,20 * * *').t
 
 // Diet (Plus): reminders from each person's private households/<h>/people/<email>/me/diet.
 // Intermittent fasting: window opens, 1 hour before it closes, and closes. Other diets: 10 minutes before each meal time.
-// Everyone: 9:30 pm check-in when today has no Menang/Hampir/Kalah yet. Skipped while muted or reminders are off.
-const DIET_TIPS = ['Air kosong: zero calories, zero regret, zero ringgit.', '"Sikit je" is how every second plate starts. We see you.', 'Lauk and sayur first, nasi sikit. Boleh!', 'A teh tarik is about 6 teaspoons of sugar. Kosong wins.', 'One Kalah day is not a verdict. Esok kita sambung.', 'Every Menang day is a ring on your calendar. Fill the month!'];
+// Everyone: 9:30 pm check-in when today has no Eh, Easy!/Hampir/Terciduk yet. Skipped while muted or reminders are off.
+const DIET_TIPS = ['Air kosong: zero calories, zero regret, zero ringgit.', '"Sikit je" is how every second plate starts. We see you.', 'Lauk and sayur first, nasi sikit. Boleh!', 'A teh tarik is about 6 teaspoons of sugar. Kosong wins.', 'One Terciduk day is not a verdict. Esok kita sambung.', 'Every Eh, Easy! day is a ring on your calendar. Fill the month!'];
 const hm = s => { const [h, m] = String(s || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const hmTxt = n => { n = ((n % 1440) + 1440) % 1440; const h = Math.floor(n / 60), m = n % 60; return ((h + 11) % 12 + 1) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' am' : ' pm'); };
 function dietDue(d, now, today){ // what to say in this 15-minute slot, or null
@@ -215,7 +215,7 @@ function dietDue(d, now, today){ // what to say in this 15-minute slot, or null
       const goal = d.diet === 'cal' ? `Target ${Number(d.kcal || 0).toLocaleString('en-MY')} kcal today.` : d.diet === 'atkins' ? 'Skip the nasi, roti and mee.' : 'No sweet drinks, kosong only.';
       return [`${names[i]} in 10 minutes`, `${goal} ${tip}`]; } } }
   const L = (d.log || {})[today] || {};
-  if (hit(hm('21:30')) && !L.r) return ['How did today go?', 'Menang, Hampir or Kalah? Tap to log it before bed.'];
+  if (hit(hm('21:30')) && !L.r) return ['How did today go?', 'Eh, Easy!, Hampir or Terciduk? Tap to log it before bed.'];
   return null; }
 exports.dietNudge = functions.region(REGION).pubsub.schedule('every 15 minutes').timeZone('Asia/Kuala_Lumpur').onRun(async () => {
   const t = myDate(), my = new Date(Date.now() + 8 * 3600e3), now = my.getUTCHours() * 60 + my.getUTCMinutes(); let sent = 0;

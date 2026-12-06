@@ -508,3 +508,8 @@ body.onadmin #fab{display:none}
 .didea .k1{color:var(--pandan)}
 .didea .k2{color:var(--chili)}
 body.ondwiz #fab{display:none}
+.dres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dres .btn{width:100%;min-width:0;padding:12px 4px;white-space:nowrap;font-size:15px;text-align:center;justify-content:center}
+.dres .btn.dw{background:var(--sage);color:#fff;box-shadow:0 3px 0 color-mix(in srgb,var(--sage) 65%,#000)}
+.dres .btn.dk{color:var(--chili)}
+@media (max-width:360px){.dres .btn{font-size:14px;padding:12px 2px}}
