@@ -65,3 +65,14 @@ body.onadmin #fab{display:none}
 .pstar{position:absolute;top:3px;right:5px;width:13px;height:13px;color:var(--mango);line-height:0;pointer-events:none;filter:drop-shadow(0 1px 0 rgba(0,0,0,.08))}
 .pstar svg{width:13px;height:13px}
 .chip .pstar{position:static;display:inline-block;margin-left:4px;vertical-align:-1px}
+
+/* free Plus trial countdown (kita/trial.js) */
+.ktrial .kthead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ktrial .kthead b{font-size:15px}
+.ktbar{height:8px;border-radius:99px;background:var(--layer);margin-top:10px;overflow:hidden}
+.ktbar i{display:block;height:100%;border-radius:99px;background:var(--pandan)}
+.ktrial.soon{box-shadow:inset 0 0 0 2px var(--pandan)}
+.ktrial .kfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.kwperks{margin:0 0 10px;padding-left:18px;font-size:14px;line-height:1.45;color:var(--muted)}
+.kwperks li{margin:3px 0}
+.kwperks b{color:var(--ink)}

@@ -1,5 +1,6 @@
 /* ---------- Rumah Kita: Lite and Plus ----------
-   Inserted into app.js after families.js by tools/sync-household.py. Every household starts on Lite.
+   Inserted into app.js after families.js by tools/sync-household.py. Every new household gets a free month of Plus
+   (kita/trial.js, functions trialStart), then Lite unless they pay.
    Plus is switched on per household by a Rumah Kita admin (households/{id}.plan), never by the family.
    Lite: up to 2 adults, notes, chores (no points/rewards), groceries (no prices), calendar, meals, lists,
    the household budget, LITE_BILLS commitments, LITE_GOALS savings goal, a 7-day bin.
@@ -93,7 +94,7 @@ document.addEventListener('click', e => { if (isPlus()) return; const t = e.targ
  if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
  if (t.dataset.scope !== 'home') { e.preventDefault(); e.stopImmediatePropagation(); plusSheet('mine'); } }, true);
 
-function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>' : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
+function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (hhDoc.trial === true && plusUntilTxt() ? 'Free trial until ' + plusUntilTxt() + ' (' + Math.max(1, Math.ceil((hhDoc.plusUntil.toMillis() - Date.now()) / 864e5)) + ' days left). ' : plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? (hhDoc.trial === true ? '<button type="button" class="btn sm" data-plus="trial">Keep Plus</button>' : '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>') : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
 
 // Rumah Kita admins: every household and its plan.
 let kitaHHs = [], kitaHHL = false;

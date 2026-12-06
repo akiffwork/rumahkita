@@ -1371,7 +1371,7 @@ function render(){ if (!render.rolling) { render.rolling = true; try { rollMisse
  document.body.toggleAttribute('data-gate', mode !== 'db' && mode !== 'local');
  if (mode === 'loading') body = '<div class="empty"><b>Opening your household...</b></div>';
  else if (mode === 'config') body = '<div class="card">'+empty('Almost ready', 'This copy of the app has no Firebase settings yet. Paste your Firebase web config into config.js. <a class="link" href="?demo">Try the demo</a>')+'</div>';
- else if (mode === 'signin') body = '<div class="card" style="margin-top:8px">'+empty('Welcome home', 'Sign in with your Google account to see and edit the household. Only family accounts are let in.', 'Sign in with Google', 'signin')+'</div>';
+ else if (mode === 'signin') body = '<div class="card" style="margin-top:8px">'+empty('Welcome home', 'Sign in with the Google account your family uses. Invited? Use the Google email you gave us on WhatsApp.', 'Sign in with Google', 'signin')+'</div>';
  else if (mode === 'nohome') body = kitaNoHome();
  else if (mode === 'denied') body = '<div class="card">'+empty('This account is not on the family list', esc(user && user.email)+' can\'t open this household. Sign in with your family Google account instead.', 'Use another account', 'signout')+'</div>';
  else { if (mode === 'local') body += '<div class="banner">Demo mode: changes are kept in this browser only.</div>'; if (mode === 'db' && user && !meId() && S.members.length) body += '<div class="banner"><b>Which one are you?</b> Tap your name so the app knows it is you. '+S.members.filter(m => !m.email && m.role !== 'Child').map(m => '<button class="chip" data-iam="'+esc(m.id)+'" style="margin:6px 6px 0 0">'+esc(m.name)+'</button>').join('')+'<button class="chip" data-act="addme" style="margin:6px 0 0">I am not listed, add me</button></div>';
@@ -1597,7 +1597,8 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-kact
  if (d.krm) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return kitaHH({members: FB.arrayRemove(d.krm), admins: FB.arrayRemove(d.krm), kids: FB.arrayRemove(d.krm)}, d.krm + ' removed'); }
  if (d.kadm) { const on = (hhDoc.admins || []).includes(d.kadm); return kitaHH({admins: on ? FB.arrayRemove(d.kadm) : FB.arrayUnion(d.kadm)}, on ? d.kadm + ' is a member now' : d.kadm + ' is a co-admin now'); }
  if (d.kact === 'invite') { const ki = document.querySelector('#main [name=kinvite]') || (f && f.kinvite); const v = (ki.value || '').trim().toLowerCase(); if (!emailOk(v)) return ki.focus();
-  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString()}).then(() => { toast(v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(kitaAfter, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
+  const kp = document.querySelector('#main [name=kinvphone]'), ph = kp ? kp.value.trim() : ''; if (ph && !kwWaNum(ph)) return kp.focus(); const wa = ph && kwWaOpen(ph, '', v);
+  return FB.setDoc(FB.doc(fs, 'invites', v), {by: em(), at: new Date().toISOString(), ...(ph ? {phone: ph} : {})}).then(() => { toast(wa ? v + ' can start a household. Send the WhatsApp message that just opened.' : v + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000}); setTimeout(kitaAfter, 60); }).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); }
  if (d.kinv) { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap to confirm'; return; } return FB.deleteDoc(FB.doc(fs, 'invites', d.kinv)).then(() => setTimeout(kitaAfter, 60)).catch(er => toast('Could not remove (' + (er.code || 'error') + ')', {icon: 'err'})); }
 });
 document.addEventListener('submit', e => { if (e.target.id !== 'kitaNew') return; e.preventDefault(); kitaCreate(e.target.elements); });
@@ -1661,7 +1662,8 @@ document.addEventListener('click', e => { const b = e.target.closest('#kSignOut'
  if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to sign out'; setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = 'Sign out'; } }, 4000); return; }
  closeSheet(); signOut(); setTimeout(() => toast('Signed out.', {icon: 'ok'}), 300); });
 /* ---------- Rumah Kita: Lite and Plus ----------
-   Inserted into app.js after families.js by tools/sync-household.py. Every household starts on Lite.
+   Inserted into app.js after families.js by tools/sync-household.py. Every new household gets a free month of Plus
+   (kita/trial.js, functions trialStart), then Lite unless they pay.
    Plus is switched on per household by a Rumah Kita admin (households/{id}.plan), never by the family.
    Lite: up to 2 adults, notes, chores (no points/rewards), groceries (no prices), calendar, meals, lists,
    the household budget, LITE_BILLS commitments, LITE_GOALS savings goal, a 7-day bin.
@@ -1755,7 +1757,7 @@ document.addEventListener('click', e => { if (isPlus()) return; const t = e.targ
  if (t.dataset.plus) { e.preventDefault(); e.stopImmediatePropagation(); return plusSheet(t.dataset.plus); }
  if (t.dataset.scope !== 'home') { e.preventDefault(); e.stopImmediatePropagation(); plusSheet('mine'); } }, true);
 
-function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>' : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
+function kitaPlanRow(){ if (!KITA || !hhDoc) return ''; return '<label>Your plan</label><div class="row" style="border:0;padding-top:0"><div class="main"><div class="t">' + (isPlus() ? 'Rumah Kita Plus' : 'Rumah Kita Lite (free)') + '</div><div class="m">' + (isPlus() ? (hhDoc.trial === true && plusUntilTxt() ? 'Free trial until ' + plusUntilTxt() + ' (' + Math.max(1, Math.ceil((hhDoc.plusUntil.toMillis() - Date.now()) / 864e5)) + ' days left). ' : plusUntilTxt() ? 'Paid until ' + plusUntilTxt() + '. ' : '') + 'Everything is on for your whole home.' : 'Kids, your own money, House, Tax and the price book are in Plus. Deleted items stay in the Bin for 7 days.') + '</div></div>' + (isPlus() ? (plusUntilTxt() && hhIsAdmin() ? (hhDoc.trial === true ? '<button type="button" class="btn sm" data-plus="trial">Keep Plus</button>' : '<button type="button" class="btn ghost sm" data-renew="1">Renew</button>') : '') : '<button type="button" class="btn sm" data-plus="kids">See Plus</button>') + '</div>'; }
 
 // Rumah Kita admins: every household and its plan.
 let kitaHHs = [], kitaHHL = false;
@@ -1930,9 +1932,9 @@ function kitaAdminView(){ if (!kitaAdminOn()) return '';
   + '<div class="chips" style="margin-bottom:10px"><button type="button" class="chip' + (plus ? '' : ' on') + '" data-ktest="lite">Lite</button><button type="button" class="chip' + (plus ? ' on' : '') + '" data-ktest="plus">Plus</button></div>'
   + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn ghost" data-ktest="kids">Preview kids view</button><button type="button" class="btn ghost" data-ktest="guide">Preview setup guide</button></div>'
   + '<p class="note">The kids preview opens without the PIN; Exit brings you straight back. The setup guide preview runs the new-family steps for the plan above as if this home were empty, and saves nothing.</p></div>';
- h += '<div class="card"><h3>Families invited <span class="m">' + kitaInvites.length + '</span></h3><p class="note" style="margin-top:0">Each invited Google email can start one household and becomes its owner.</p>'
-  + kitaInvites.map(i => '<div class="row"><div class="main"><div class="t">' + esc(i.id) + '</div><div class="m">' + esc(i.note || 'Invited') + (i.at ? ' · ' + esc(String(i.at).slice(0, 10)) : '') + '</div></div><button type="button" class="link" data-kinv="' + esc(i.id) + '">Remove</button></div>').join('')
-  + '<div class="kinvrow">' + inp('kinvite', '', 'type="email" placeholder="Family\'s Google email" autocomplete="off"') + '<button type="button" class="btn" data-kact="invite">Invite</button></div></div>';
+ h += '<div class="card"><h3>Families invited <span class="m">' + kitaInvites.length + '</span></h3><p class="note" style="margin-top:0">Each invited Google email can start one household and becomes its owner. Invites go out on WhatsApp.</p>'
+  + kitaInvites.map(i => '<div class="row"><div class="main"><div class="t">' + esc(i.id) + '</div><div class="m">' + esc(i.note || 'Invited') + (i.at ? ' · ' + esc(String(i.at).slice(0, 10)) : '') + '</div></div>' + (i.phone ? '<button type="button" class="link" data-kwa="' + esc(i.id) + '">WhatsApp</button>' : '') + '<button type="button" class="link" data-kinv="' + esc(i.id) + '">Remove</button></div>').join('')
+  + '<div class="kinvrow">' + inp('kinvite', '', 'type="email" placeholder="Family\'s Google email" autocomplete="off"') + '</div><div class="kinvrow">' + inp('kinvphone', '', 'type="tel" placeholder="Their WhatsApp number" autocomplete="off"') + '<button type="button" class="btn" data-kact="invite">Invite</button></div><p class="note">Invite saves the email and opens WhatsApp with a ready message to send.</p></div>';
  h += '<div class="card"><h3>Households and plans <span class="m">' + kitaHHs.length + '</span></h3><p class="note" style="margin-top:0">Tap the chip to switch a home between Lite and Plus.</p>'
   + kitaHHs.map(x => '<div class="row"><div class="main"><div class="t">' + esc(x.name || x.id) + (x.id === HH ? ' <span class="m">(yours)</span>' : '') + '</div><div class="m">' + esc(x.owner) + ' · ' + (x.members || []).length + ' signed in' + (x.plan === 'plus' && x.plusUntil ? ' · Plus until ' + esc(String(x.plusUntil).slice(0, 10)) : '') + '</div></div><button type="button" class="chip' + (x.plan === 'plus' ? ' on' : '') + '" data-kplan="' + esc(x.id) + '">' + (x.plan === 'plus' ? 'Plus' : 'Lite') + '</button></div>').join('') + '</div>';
  return h; }
@@ -1944,6 +1946,7 @@ function kitaAdminNav(){ const w = document.querySelector('nav.tabs .wrap'); if 
 const _renderA = render; render = (...a) => { if (ui.tab === 'admin' && !kitaAdminOn() && (mode === 'db' || mode === 'local')) ui.tab = 'home';
  const r = _renderA(...a); try { kitaAdminNav(); document.querySelectorAll('nav.tabs a[data-t=admin]').forEach(x => x.classList.toggle('on', ui.tab === 'admin')); } catch(e) {} return r; };
 document.addEventListener('click', e => { if (!e.target.closest('[data-kgoadmin]')) return; e.preventDefault(); closeSheet(); location.hash = 'admin'; });
+document.addEventListener('click', e => { const b = e.target.closest('[data-kwa]'); if (!b || !kitaSuper) return; e.preventDefault(); const i = kitaInvites.find(x => x.id === b.dataset.kwa); if (i) kwWaOpen(i.phone, i.name, i.id); });
 /* ---------- Rumah Kita: photos in the family's own Google Drive ----------
    Keeps Firebase small. The original photo or PDF goes to a "Rumah Kita" folder in the owner's Google Drive,
    shared with the family. Firebase keeps the small thumbnail (in the entry) and a readable preview (about
@@ -2134,25 +2137,34 @@ const _memoriesFormD = memoriesForm; memoriesForm = (...a) => { const r = _memor
 /* ---------- Rumah Kita: "Want to try?" sign-up on the sign-in page ----------
    For people who are not invited yet. They leave their name, email and phone; it lands in interest/{email}
    (one entry per email, no sign-in needed, nobody but Rumah Kita admins can read it). Admins see the count
-   and the newest few in the Admin tab, and download the whole list as a CSV file (opens in Excel or Sheets). */
+   and the newest few in the Admin tab, and download the whole list as a CSV file (opens in Excel or Sheets).
+   Akeep invites by WhatsApp, not email: Invite saves invites/{email} and opens WhatsApp with a ready message. */
 const KW_SPOTS = 10;
+// WhatsApp: Malaysian numbers like 012-345 6789 become 60123456789.
+const kwWaNum = v => { let d = String(v || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d.length >= 9 ? d : ''; };
+const kwWaMsg = (name, email) => 'Salam' + (name ? ' ' + name.split(' ')[0] : '') + '! Your spot for Rumah Kita is ready 🏡\n\n'
+ + '1. Open ' + location.origin + location.pathname + '\n2. Sign in with Google using ' + email + '\n3. Tap "Start our household"\n\n'
+ + 'Your home gets Rumah Kita Plus free for the first month. Terima kasih!';
+const kwWaOpen = (phone, name, email) => { const n = kwWaNum(phone); if (!n) return false; window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(kwWaMsg(name, email)), '_blank', 'noopener'); return true; };
 const kwShow = () => KITA && !DEMO && fs && (mode === 'signin' || (mode === 'nohome' && !kitaInvited && !kitaSuper));
 let kwSent = (() => { try { return localStorage.getItem('rk:wish') || ''; } catch(e) { return ''; } })();
+let kwSentPh = (() => { try { return localStorage.getItem('rk:wishPh') || ''; } catch(e) { return ''; } })();
 const kwEmailOk = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) && v.length < 120;
 const kwPhone = v => String(v || '').replace(/[^\d+]/g, '');
 const kwPhoneOk = v => /^\+?\d{9,15}$/.test(kwPhone(v));
 function kwCard(){ const e = mode === 'nohome' && user ? em() : '';
- if (kwSent) return '<div class="card kwish" id="kwish"><h3>You\'re on the list 🎉</h3><p class="note" style="margin:0">Thank you! We\'ll contact you at ' + esc(kwSent) + ' when there\'s a spot for your family.</p></div>';
+ if (kwSent) return '<div class="card kwish" id="kwish"><h3>You\'re on the list 🎉</h3><p class="note" style="margin:0">Thank you! We\'ll WhatsApp you' + (kwSentPh ? ' at ' + esc(kwSentPh) : '') + ' when there\'s a spot for your family.</p></div>';
  return '<div class="card kwish" id="kwish"><h3>Want to try Rumah Kita?</h3>'
-  + '<p class="note" style="margin:0 0 4px">We\'re opening <b>Rumah Kita Lite</b> to the first <b>' + KW_SPOTS + ' families</b> to try. It\'s free. Leave your details and we\'ll send an invite to your Google email when your spot is ready.</p>'
+  + '<p class="note" style="margin:0 0 6px">We\'re opening Rumah Kita to the first <b>' + KW_SPOTS + ' families</b>. Leave your details and we\'ll <b>WhatsApp you</b> when your spot is ready.</p>'
+  + '<ul class="kwperks"><li><b>First month free on Plus:</b> everything on, kids view and points, your own money, House and Tax.</li><li><b>After that, Lite is free</b> for the two of you, or stay on Plus for RM 5 a month.</li><li>Nothing you add is lost if you go back to Lite.</li></ul>'
   + '<form id="kwForm" class="stack" novalidate>'
   + field('Your name', inp('kwn', user && user.displayName || '', 'autocomplete="name" maxlength="60" placeholder="e.g. Aisyah"'))
-  + field('Google email', inp('kwe', e, 'type="email" autocomplete="email" maxlength="119" placeholder="name@gmail.com"' + (e ? ' readonly' : '')))
+  + field('Google email (the one you\'ll sign in with)', inp('kwe', e, 'type="email" autocomplete="email" maxlength="119" placeholder="name@gmail.com"' + (e ? ' readonly' : '')))
   + field('Phone (WhatsApp)', inp('kwp', '', 'type="tel" autocomplete="tel" maxlength="20" placeholder="e.g. 012-345 6789"'))
   + field('Who is at home? (optional)', inp('kwh', '', 'maxlength="80" placeholder="e.g. husband, wife and 2 kids"'))
   + '<div id="kwMsg" class="note" style="color:var(--chili)"></div>'
   + '<button class="btn" type="submit" style="margin-top:6px">I want to try</button></form>'
-  + '<p class="note">We only use these details to contact you about trying Rumah Kita.</p></div>'; }
+  + '<p class="note">We only use these details to WhatsApp you about trying Rumah Kita.</p></div>'; }
 const _renderW = render; render = (...a) => { const r = _renderW(...a); try { if (kwShow() && !$('#kwish')) { const m = $('#main'); if (m) m.insertAdjacentHTML('beforeend', kwCard()); } } catch(e) {} return r; };
 document.addEventListener('submit', async e => { if (e.target.id !== 'kwForm') return; e.preventDefault(); const f = e.target, msg = $('#kwMsg'), b = f.querySelector('button[type=submit]');
  const name = f.kwn.value.trim(), email = f.kwe.value.trim().toLowerCase(), phone = kwPhone(f.kwp.value), home = f.kwh.value.trim();
@@ -2160,7 +2172,7 @@ document.addEventListener('submit', async e => { if (e.target.id !== 'kwForm') r
  if (bad) { msg.textContent = bad; return; } msg.textContent = ''; b.disabled = true;
  try { await FB.setDoc(FB.doc(fs, 'interest', email), {name, email, phone, ...(home ? {home} : {}), at: FB.serverTimestamp()}); }
  catch(er) { b.disabled = false; if (er && er.code === 'permission-denied') { /* this email already left its details */ } else { msg.textContent = 'Could not send. Check your internet and try again.'; return; } }
- kwSent = email; try { localStorage.setItem('rk:wish', email); } catch(er) {} const c = $('#kwish'); if (c) c.outerHTML = kwCard(); toast('Thank you! You\'re on the list.', {icon: 'heart'}); });
+ kwSent = email; kwSentPh = f.kwp.value.trim(); try { localStorage.setItem('rk:wish', email); localStorage.setItem('rk:wishPh', kwSentPh); } catch(er) {} const c = $('#kwish'); if (c) c.outerHTML = kwCard(); toast('Thank you! You\'re on the list.', {icon: 'heart'}); });
 
 /* Admin tab: the count, the newest three, and the full list as a download. */
 let kwList = [], kwL = false;
@@ -2179,8 +2191,10 @@ function kwCsv(){ const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"'
  const blob = new Blob(['﻿' + rows.map(r => r.map((v, i) => i === 2 && v ? v : q(v)).join(',')).join('\r\n')], {type: 'text/csv;charset=utf-8'});
  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'rumahkita-want-to-try-' + today() + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 document.addEventListener('click', e => { if (e.target.closest('[data-kwdl]')) { e.preventDefault(); kwCsv(); return; }
- const b = e.target.closest('[data-kwinv]'); if (!b || !kitaSuper) return; e.preventDefault(); const id = b.dataset.kwinv;
- FB.setDoc(FB.doc(fs, 'invites', id), {by: em(), at: new Date().toISOString(), note: 'From Want to try'}).then(() => toast(id + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000})).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); });
+ const b = e.target.closest('[data-kwinv]'); if (!b || !kitaSuper) return; e.preventDefault(); const id = b.dataset.kwinv, x = kwList.find(y => y.id === id) || {};
+ const wa = kwWaOpen(x.phone, x.name, id);
+ FB.setDoc(FB.doc(fs, 'invites', id), {by: em(), at: new Date().toISOString(), note: 'From Want to try', ...(x.phone ? {phone: x.phone, name: x.name || ''} : {})})
+  .then(() => toast(wa ? id + ' can start a household. Send the WhatsApp message that just opened.' : id + ' can start a household. Send them ' + location.origin + location.pathname, {icon: 'ok', ms: 8000})).catch(er => toast('Could not invite (' + (er.code || 'error') + ')', {icon: 'err'})); });
 /* ---------- Rumah Kita: install the app right after sign-in ----------
    Browsers never install by themselves; the person has to agree. On Android Chrome we keep the browser's
    install offer (beforeinstallprompt) and show it from one tap on a Home card. iPhone has no such offer,
@@ -2244,6 +2258,59 @@ function kcnSweep(){ if (!('serviceWorker' in navigator) || !loaded || kcnSweep.
    if ((!c && Date.now() - (n.timestamp || 0) > 120000) || (c && !choreOpen(c)) || (c && me && c.who && c.who !== me) || (c && (c.done || []).some(e => !e.missed && e.d >= since))) n.close(); }); })
   .catch(() => {}).finally(() => { kcnSweep.busy = false; }); }
 const _renderCN = render; render = (...a) => { const r = _renderCN(...a); try { kcnSweep(); } catch(e) {} return r; };
+
+/* ---------- Rumah Kita: one free month of Plus for every new home ----------
+   Akeep: a newly joined family gets Plus free for a month, with a countdown; if they don't buy, back to Lite.
+   functions trialStart turns a new household to {plan: 'plus', plusUntil: +30 days, trial: true}; plusExpire
+   moves it back to Lite when plusUntil passes (trial stays true, so we can say the trial ended); paying
+   clears trial and adds the paid months after the trial's last day. */
+const ktUntil = () => hhDoc && hhDoc.plusUntil && hhDoc.plusUntil.toMillis ? hhDoc.plusUntil.toMillis() : 0;
+const ktOn = () => KITA && !!hhDoc && hhDoc.trial === true && hhDoc.plan === 'plus' && ktUntil() > Date.now();
+const ktLeft = () => Math.max(1, Math.ceil((ktUntil() - Date.now()) / 864e5));
+const ktEnded = () => KITA && !!hhDoc && hhDoc.trial === true && hhDoc.plan !== 'plus';
+const ktEndSeen = () => { try { return localStorage.getItem('rk:trialEnd:' + HH) === '1'; } catch(e) { return false; } };
+function ktCard(){ const n = ktLeft(), pct = Math.round(Math.min(30, n) / 30 * 100), soon = n <= 7;
+ return '<div class="card ktrial' + (soon ? ' soon' : '') + '"><div class="kthead"><span class="plustag">' + PLUS_I + 'Plus</span><b>Free trial: ' + n + ' day' + (n === 1 ? '' : 's') + ' left</b></div>'
+  + '<div class="ktbar"><i style="width:' + pct + '%"></i></div>'
+  + '<p class="note" style="margin:6px 0 0">' + (soon ? 'On ' + esc(plusUntilTxt()) + ' your home goes back to Lite. Keep kids, your own money, House and Tax by staying on Plus.' : 'Everything in Plus is on for your whole home until ' + esc(plusUntilTxt()) + '. Try the kids view, House and Tax.') + '</p>'
+  + '<div class="kfoot"><span></span>' + (hhIsAdmin() ? '<button type="button" class="btn sm" data-plus="trial">Keep Plus</button>' : '<span class="m">Ask ' + esc(kitaOwnerName()) + ' to keep Plus</span>') + '</div></div>'; }
+function ktEndCard(){ return '<div class="card ktrial"><div class="kthead"><span class="plustag">' + PLUS_I + 'Plus</span><b>Your free month of Plus has ended</b></div>'
+  + '<p class="note" style="margin:6px 0 0">Your home is on Lite now. Nothing you saved is lost: it comes back when you get Plus.</p>'
+  + '<div class="kfoot"><button type="button" class="link" data-kt="ok">OK</button>' + (hhIsAdmin() ? '<button type="button" class="btn sm" data-plus="trial">Get Plus</button>' : '') + '</div></div>'; }
+const _vHomeT = vHome; vHome = (...a) => { const h = _vHomeT(...a); if (mode !== 'db' || kidMode()) return h;
+ return ktOn() ? ktCard() + h : ktEnded() && !ktEndSeen() ? ktEndCard() + h : h; };
+document.addEventListener('click', e => { const b = e.target.closest('[data-kt]'); if (!b) return; e.preventDefault(); try { localStorage.setItem('rk:trialEnd:' + HH, '1'); } catch(er) {} render(); });
+
+/* ---------- Rumah Kita: when a home goes from Plus back to Lite ----------
+   Lite is for 2 grown-ups. With more people (added during Plus or the free month), the owner and one other
+   adult (households.keep, chosen by the owner; set by functions planKeep if missing) keep using the home.
+   Everyone else, and children on their own sign-in, see a "paused" screen. Nothing is deleted, and they
+   come back as soon as the home is on Plus again. firestore.rules active(h) enforces the same thing.
+   A shared phone left in the kids view shows a paused note; a parent exits with the PIN. */
+const kpActive = () => !KITA || !hhDoc || !user || hhDoc.plan === 'plus' || em() === hhDoc.owner
+ || (!(hhDoc.kids || []).includes(em()) && ((hhDoc.members || []).length <= LITE_ADULTS || em() === hhDoc.keep));
+let kpWas = false;
+function kpCard(){ const kid = (hhDoc.kids || []).includes(em());
+ return '<div class="card" style="margin-top:8px">' + empty(kid ? 'Your sign-in is paused' : 'Your sign-in is paused for now',
+  esc(hhDoc.name || 'This home') + ' is on Rumah Kita Lite, which is for 2 grown-ups' + (kid ? '. Your own sign-in is part of Plus.' : ', so ' + esc(em()) + ' is paused.') + ' Nothing is lost: your chores, notes and points are all kept, and you are back in as soon as ' + esc(kitaOwnerName()) + ' gets Plus.',
+  'Use another account', 'signout') + '</div>'; }
+function kpKidCard(){ return '<div class="card"><h3>The kids view is resting</h3><p class="note" style="margin:0">This home is on Rumah Kita Lite now, and the kids view is part of Plus. Your points and wishes are all kept. Ask Mama or Papa to tap 🔒 Exit.</p></div>'; }
+const _renderKP = render; render = (...a) => { const r = _renderKP(...a);
+ try { if (KITA && hhDoc && user && !kpActive()) { kpWas = true; document.body.setAttribute('data-gate', ''); const m = $('#main'); if (m) m.innerHTML = kpCard(); }
+  else if (kpWas && hhDoc && kpActive()) { kpWas = false; location.reload(); }
+  else if (KITA && mode === 'db' && kidMode() && !isPlus() && !kitaPreview && ui.tab === 'home') { const m = $('#main'); if (m) m.insertAdjacentHTML('afterbegin', kpKidCard()); } } catch(e) {}
+ return r; };
+// Owner on Lite with more than 2 grown-ups: pick who keeps using the home.
+function kpPick(){ if (!KITA || !hhDoc || isPlus() || !hhIsOwner()) return '';
+ const others = (hhDoc.members || []).filter(e => e !== hhDoc.owner && !(hhDoc.kids || []).includes(e)); if ((hhDoc.members || []).length <= LITE_ADULTS) return '';
+ const nm = e => { const m = S.members.find(x => (x.email || '').toLowerCase() === e); return m ? esc(m.name) + ' · ' + esc(e) : esc(e); };
+ return '<label>On Lite: who uses Rumah Kita with you?</label><p class="note" style="margin-top:0">Lite is for 2 grown-ups. The others are paused, not removed, and come back when you get Plus.</p>'
+  + others.map(e => '<div class="row" style="border:0;padding:4px 0"><div class="main"><div class="t" style="font-size:15px">' + nm(e) + '</div><div class="m">' + (e === hhDoc.keep ? 'Uses Rumah Kita with you' : 'Paused') + '</div></div>' + (e === hhDoc.keep ? '' : '<button type="button" class="btn ghost sm" data-kkeep="' + esc(e) + '">Choose</button>') + '</div>').join('')
+  + ((hhDoc.kids || []).length ? '<p class="note">Children\'s own sign-ins are paused on Lite.</p>' : ''); }
+const _kitaPlanRowKP = kitaPlanRow; kitaPlanRow = (...a) => _kitaPlanRowKP(...a) + kpPick();
+document.addEventListener('click', async e => { const b = e.target.closest('[data-kkeep]'); if (!b) return; e.preventDefault();
+ try { await FB.updateDoc(FB.doc(fs, 'households', HH), {keep: b.dataset.kkeep}); toast('Done. The others are paused until you get Plus.', {icon: 'ok'}); }
+ catch(er) { toast('Could not change it (' + (er.code || 'error') + ')', {icon: 'err'}); } });
 
 /* ---------- boot ---------- */
 ui.month = ym(today()); ui.calMonth = ui.month; route();

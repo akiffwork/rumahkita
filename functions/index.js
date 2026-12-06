@@ -11,7 +11,9 @@
 //   plusCheckout  (callable)  an owner or co-admin asks to pay; we make a ToyyibPay bill and return its page.
 //   plusPaid      (HTTPS)     ToyyibPay calls this after payment. We ask ToyyibPay again to be sure it was paid,
 //                             then turn the household to Plus until plusUntil (adding to any time already paid).
-//   plusExpire    (daily)     paid homes whose plusUntil has passed go back to Lite.
+//   trialStart    (new home)  a new household gets Plus free for 30 days (trial: true).
+//   planKeep      (home)      on Lite with more than 2 people, picks who keeps using it besides the owner.
+//   plusExpire    (daily)     paid and trial homes whose plusUntil has passed go back to Lite.
 // Settings come from functions/.env (TOYYIBPAY_BASE, TOYYIBPAY_CATEGORY, APP_URL) plus TOYYIBPAY_SECRET,
 // which the deploy workflow adds from the GitHub secret of the same name.
 const functions = require('firebase-functions/v1');
@@ -77,7 +79,7 @@ async function settle(payId){
     const hRef = db.doc('households/' + pay.household); const hs = await t.get(hRef); if (!hs.exists) return 'no-home';
     const now = Date.now(), cur = hs.data().plusUntil ? hs.data().plusUntil.toMillis() : 0;
     const until = addMonths(Math.max(now, cur), PRICES[pay.term].months);
-    t.update(hRef, { plan: 'plus', plusUntil: Timestamp.fromMillis(until) });
+    t.update(hRef, { plan: 'plus', plusUntil: Timestamp.fromMillis(until), trial: FieldValue.delete() });
     t.update(ref, { status: 'paid', paidAt: FieldValue.serverTimestamp(), refno: ok.billpaymentInvoiceNo || '', until: Timestamp.fromMillis(until) });
     return 'paid';
   });
@@ -102,6 +104,26 @@ exports.plusExpire = functions.region(REGION).pubsub.schedule('every day 03:00')
   const due = q.docs.filter(d => d.data().plan === 'plus');
   await Promise.all(due.map(d => d.ref.update({ plan: 'lite' })));
   console.log('plusExpire', due.length);
+});
+
+// Every new home gets Plus free for 30 days (Akeep). plusExpire moves it back to Lite afterwards;
+// trial stays true so the app can say the trial ended. Paying clears it and adds time after the trial.
+const TRIAL_DAYS = 30;
+exports.trialStart = functions.region(REGION).firestore.document('households/{h}').onCreate(async snap => {
+  const d = snap.data() || {}; if (d.plusUntil || d.trial !== undefined) return;
+  await snap.ref.update({ plan: 'plus', trial: true, plusUntil: Timestamp.fromMillis(Date.now() + TRIAL_DAYS * 864e5) });
+});
+
+// On Lite a home of more than 2 keeps the owner and one other grown-up (keep); the rest are paused (firestore.rules
+// active()). When a home is on Lite with no valid keep, pick a co-admin, else the first other grown-up added.
+exports.planKeep = functions.region(REGION).firestore.document('households/{h}').onWrite(async change => {
+  if (!change.after.exists) return; const d = change.after.data();
+  const mem = d.members || [], kids = d.kids || [];
+  if (d.plan === 'plus' || mem.length <= 2) return;
+  if (d.keep && mem.includes(d.keep) && !kids.includes(d.keep) && d.keep !== d.owner) return;
+  const others = mem.filter(e => e !== d.owner && !kids.includes(e));
+  const pick = others.find(e => (d.admins || []).includes(e)) || others[0];
+  await change.after.ref.update({ keep: pick || FieldValue.delete() });
 });
 
 /* ---------- phone notifications ---------- */
