@@ -2332,13 +2332,13 @@ const DDIETS = {
  cal: ['Calorie deficit', 'Eat anything, but keep under a daily calorie number.']};
 const DFOODS = [['Nasi lemak', 590], ['Roti canai', 420], ['Roti telur', 400], ['Chapati', 100], ['Thosai', 170], ['Teh tarik', 155], ['Teh O kosong', 5], ['Kopi O kosong', 5], ['Milo ais', 200], ['Nasi campur (1 lauk 2 sayur)', 650], ['Nasi putih 1 cup', 200], ['Mee goreng mamak', 800], ['Nasi goreng', 560], ['Char kuey teow', 620], ['Nasi ayam', 650], ['Tandoori quarter', 280], ['Sup ayam', 250], ['Soto ayam', 360], ['Ikan bakar', 380], ['Satay (1 cucuk)', 45], ['Kuih (1 piece)', 150], ['Buah potong', 80], ['Telur rebus', 75], ['Kacang rebus (cawan)', 150]];
 const DCHAL = [
- {id: 'raya', t: 'Raya duel', len: 'raya', d: 'Most points by Raya. Menang days plus % of body weight lost.', prize: 'Loser belanja baju raya', pts: 200},
- {id: 'kosong', t: 'Kosong week', len: 7, d: 'No sweet drinks for 7 days. Most Menang days wins.', prize: 'Loser masak Saturday dinner', pts: 30},
+ {id: 'raya', t: 'Raya duel', len: 'raya', d: 'Most points by Raya. Eh, Easy! days plus % of body weight lost.', prize: 'Loser belanja baju raya', pts: 200},
+ {id: 'kosong', t: 'Kosong week', len: 7, d: 'No sweet drinks for 7 days. Most Eh, Easy! days wins.', prize: 'Loser masak Saturday dinner', pts: 30},
  {id: 'mamak', t: 'Mamak detox', len: 14, d: 'No roti canai, mee goreng or nasi kandar banjir. Most clean days wins.', prize: 'Winner picks the next makan luar', pts: 50},
- {id: 'drop', t: 'Biggest % drop', len: 30, d: 'Points for Menang days and % of body weight lost. Fair for big and small.', prize: 'Winner gets breakfast in bed', pts: 100}];
+ {id: 'drop', t: 'Biggest % drop', len: 30, d: 'Points for Eh, Easy! days and % of body weight lost. Fair for big and small.', prize: 'Winner gets breakfast in bed', pts: 100}];
 const D_TIPS = {
  any: [['Encouraging', 'You’re still here. Most people quit before the teh tarik even cools. Steady!'], ['Satire', 'Breaking news: local man discovers teh O kosong, survives. More at 8.'], ['Countdown', '{n} days to {e}. Baju dah tempah? Now let’s make sure it zips.'], ['Cheeky', '“Sikit je” is how every second plate of nasi lemak starts. We see you.'],
-  ['Encouraging', 'A Kalah day is one day, not a verdict. Esok kita sambung.'], ['Satire', 'Scientists still searching for the person who ate just one kuih at an open house.'], ['Cheeky', 'Air kosong: zero calories, zero regret, zero ringgit. Triple win.'], ['Encouraging', 'Every Menang day is a ring on your calendar. Fill the month!'],
+  ['Encouraging', 'A Terciduk day is one day, not a verdict. Esok kita sambung.'], ['Satire', 'Scientists still searching for the person who ate just one kuih at an open house.'], ['Cheeky', 'Air kosong: zero calories, zero regret, zero ringgit. Triple win.'], ['Encouraging', 'Every Eh, Easy! day is a ring on your calendar. Fill the month!'],
   ['Satire', 'Economists confirm “nasi tambah” is Malaysia’s fastest growing sector.'], ['Countdown', '{n} days to {e}. Future you in that photo says terima kasih.'], ['Cheeky', 'Pasar malam is a test. You are the main character. Walk past the apam balik.'], ['Encouraging', 'Down a bit, up a bit is normal. Watch the 7-day line, not one morning.']],
  if: [['Cheeky', 'Window closed. The fridge light is not a lighthouse, bro. You don’t need to visit it.'], ['Encouraging', 'Break the fast with lauk and sayur first, not kuih. Your window, your rules.'], ['Satire', 'Local woman finishes 16 hours without food, immediately asked “dah makan?” by 4 relatives.']],
  atkins: [['Cheeky', 'Roti canai is calling your name. Let it go to voicemail.'], ['Encouraging', 'Nasi campur without nasi is still nasi campur. Tambah sayur, boss.']],
@@ -2397,8 +2397,8 @@ const dTile = (v, l, bg, fg) => '<div class="stat dtile" style="background:'+bg+
 const dRing = r => r === 'w' ? 'dw' : r === 'h' ? 'dh' : '';
 const dOpt = (k, v, title, sub) => '<button type="button" class="dopt'+(DW[k] === v ? ' on' : '')+'" data-dset="'+k+':'+v+'"><b>'+esc(title)+'</b>'+(sub ? '<span>'+esc(sub)+'</span>' : '')+'</button>';
 const dChip = (k, v, l) => '<button type="button" class="chip'+(String(DW[k]) === String(v) ? ' on' : '')+'" data-dset="'+k+':'+v+'">'+esc(l)+'</button>';
-const dCheckBtns = () => '<div style="display:flex;gap:8px"><button type="button" class="btn" style="flex:1;background:var(--sage)" data-dact="w">Menang</button><button type="button" class="btn ghost" style="flex:1" data-dact="h">Hampir</button><button type="button" class="btn ghost" style="flex:1;color:var(--chili)" data-dact="k">Kalah</button></div>';
-const dPicked = r => '<div class="banner" style="margin:0;display:flex;justify-content:space-between;gap:8px;background:'+({w:'var(--sageSoft)',h:'var(--mangoSoft)',k:'var(--chiliSoft)'})[r]+'"><span>'+({w:'Menang! '+dStreak()+'-day streak. Green ring on your calendar.',h:'Hampir. Dashed ring on your calendar.',k:'Kalah today. One day is not a verdict. Your total stays.'})[r]+'</span><button type="button" class="link" data-dact="undo">Undo</button></div>';
+const dCheckBtns = () => '<div class="dres"><button type="button" class="btn dw" data-dact="w">Eh, Easy!</button><button type="button" class="btn ghost" data-dact="h">Hampir</button><button type="button" class="btn ghost dk" data-dact="k">Terciduk</button></div>';
+const dPicked = r => '<div class="banner" style="margin:0;display:flex;justify-content:space-between;gap:8px;background:'+({w:'var(--sageSoft)',h:'var(--mangoSoft)',k:'var(--chiliSoft)'})[r]+'"><span>'+({w:'Eh, Easy! '+dStreak()+'-day streak. Green ring on your calendar.',h:'Hampir. Dashed ring on your calendar.',k:'Terciduk today. One day is not a verdict. Your total stays.'})[r]+'</span><button type="button" class="link" data-dact="undo">Undo</button></div>';
 
 /* ---------- calorie deficit: maintenance calculator (Mifflin-St Jeor) ---------- */
 const dBMR = (o = DW) => { const kg = parseFloat(o.kg0), cm = parseFloat(o.cm), age = parseFloat(o.age); if (!(kg > 30 && cm > 120 && age >= 18 && age < 100)) return 0; return Math.round(10 * kg + 6.25 * cm - 5 * age + (o.sex === 'f' ? -161 : 5)); };
@@ -2493,7 +2493,7 @@ const dMyChal = () => DCH.filter(c => (c.from === meId() || c.to === meId()) && 
 const dRivalOf = c => c.from === meId() ? c.to : c.from;
 const dChalEnd = c => c.end || addDays(c.start, 6);
 const dRevealed = (d) => d < today() || (d === today() && dKL() >= '21:00');
-function dScore(from, to){ // my points between two dates: Menang 1, Hampir 0.5, 2 per 1% of body weight lost
+function dScore(from, to){ // my points between two dates: Eh, Easy! 1, Hampir 0.5, 2 per 1% of body weight lost
  let m = 0, h = 0; for (let d = from; d <= to && d <= today(); d = addDays(d, 1)) { const r = dRes(d); if (r === 'w') m++; if (r === 'h') h++; }
  const w = dWeights(), before = [...w].reverse().find(([d]) => d < from) || w.find(([d]) => d >= from && d <= to), after = [...w].reverse().find(([d]) => d <= to);
  const pct = before && after && before[1] ? Math.max(0, (before[1] - after[1]) / before[1] * 100) : 0;
@@ -2513,7 +2513,7 @@ function dChalForm(c){
   + field('Challenge who?', '<select name="who">'+adults.map(m => opt(m.id, m.name)).join('')+'</select>')
   + '<div class="two"><div>' + field('How long', '<select name="len">'+[7, 14, 30, 60, 'raya'].filter(l => l !== 'raya' || DTARGETS.raya[1] > addDays(today(), 7)).map(l => opt(l, dLen(l), c ? c.len : 14)).join('')+'</select>') + '</div><div>' + field('Reveal', '<select name="rev">'+opt('weekly','Sundays 9 pm')+opt('end','At the end')+'</select>') + '</div></div>'
   + field('Prize', inp('prize', c ? c.prize : '', 'placeholder="Loser masak dinner" maxlength="60"')) + field('Reward points for the winner', inp('pts', c ? c.pts : 50, 'inputmode="numeric"'))
-  + '<p class="note">Starts tomorrow. Both of you need a diet set up in Rumah Kita. Weights stay private: only Menang days and % lost count.</p>',
+  + '<p class="note">Starts tomorrow. Both of you need a diet set up in Rumah Kita. Weights stay private: only Eh, Easy! days and % lost count.</p>',
   onSubmit: f => { const len = f.len.value, start = addDays(today(), 1), end = len === 'raya' ? DTARGETS.raya[1] : addDays(start, Number(len) - 1);
    chalPut(rid(), {t: c ? c.t : (f.t.value.trim() || 'Diet challenge'), d: c ? c.d : f.d.value.trim(), len: len === 'raya' ? 'raya' : Number(len), start, end, from: meId(), to: f.who.value, st: 'invited', rev: f.rev.value, prize: f.prize.value.trim(), pts: Math.max(0, parseInt(f.pts.value) || 0), at: new Date().toISOString(), sc: {}});
    DV.sub = 'chal'; toast('Invite sent to '+dWho(f.who.value)+'. It shows on their Home.', {icon: 'ok'}); }});
@@ -2533,7 +2533,7 @@ function dChalCard(c){
 }
 function dChallenge(){
  const mine = dMyChal(); let h = mine.map(dChalCard).join('');
- h += '<div class="card"><h3>How points work</h3>' + dRow('Menang day', '1 pt') + dRow('Hampir day', '0.5 pt') + dRow('Every 1% of body weight lost', '2 pts') + '<p class="note">At the end, the winner\'s reward points go into Rewards, same as chores.</p></div>';
+ h += '<div class="card"><h3>How points work</h3>' + dRow('Eh, Easy! day', '1 pt') + dRow('Hampir day', '0.5 pt') + dRow('Every 1% of body weight lost', '2 pts') + '<p class="note">At the end, the winner\'s reward points go into Rewards, same as chores.</p></div>';
  h += '<div class="card"><h3>'+(mine.length ? 'Start another' : 'Challenge someone')+'</h3><p class="note" style="margin-top:0">Pick one and invite a grown-up in your home. Scores stay hidden until the reveal.</p>' + DCHAL.map(c => '<button type="button" class="dopt" data-dchal="'+c.id+'"><b>'+esc(c.t)+' · '+esc(dLen(c.len))+'</b><span>'+esc(c.d)+' Prize idea: '+esc(c.prize)+'.</span></button>').join('') + '<button type="button" class="btn ghost" style="width:100%" data-dchal="own">Make my own</button></div>';
  return h;
 }
@@ -2576,7 +2576,7 @@ function dToday(){
  let h = dTop();
  h += '<div class="card"><h3>Log</h3><div class="dgrid'+(DIET.inches ? 3 : 2)+'"><button type="button" class="btn ghost dlogb" data-dact="logmeal">+ Meal</button><button type="button" class="btn ghost dlogb" data-dact="logw">+ Weight</button>'+(DIET.inches ? '<button type="button" class="btn ghost dlogb" data-dact="login">+ Inches</button>' : '')+'</div>'
   + (food.length ? '<div style="margin-top:10px">' + food.map((f, i) => '<div class="dfood"><span><b>'+esc(f.n)+'</b><span class="m" style="color:var(--muted)"> · '+dTime(f.t)+(f.f ? ' · '+esc(f.f) : '')+'</span></span><span style="display:flex;gap:10px;align-items:center">'+(f.k ? '<b style="white-space:nowrap">'+f.k+' kcal</b>' : '')+'<button type="button" class="link" aria-label="Remove '+esc(f.n)+'" data-ddel="'+i+'">✕</button></span></div>').join('') + '</div>' : '<p class="note">Nothing logged today. Weigh-in is best on Mondays before breakfast.</p>') + '</div>';
- h += '<div class="card"><h3>How did today go?</h3>' + (sug && !r ? '<p class="note" style="margin-top:0">From your log, today looks like <b>'+({w:'Menang',h:'Hampir',k:'Kalah'})[sug]+'</b>.</p>' : '') + (r ? dPicked(r) : dCheckBtns()) + '</div>';
+ h += '<div class="card"><h3>How did today go?</h3>' + (sug && !r ? '<p class="note" style="margin-top:0">From your log, today looks like <b>'+({w:'Eh, Easy!',h:'Hampir',k:'Terciduk'})[sug]+'</b>.</p>' : '') + (r ? dPicked(r) : dCheckBtns()) + '</div>';
  h += '<div class="card"><h3><span class="dkick">TIP · '+esc(tip[0].toUpperCase())+'</span><button type="button" class="link" data-dact="tip">Another</button></h3><div style="font-size:15px">'+esc(dTipTxt(tip))+'</div></div>';
  const muted = DIET.mute && DIET.mute >= today();
  h += '<div class="card"><div class="row" style="justify-content:space-between;gap:10px"><div><b>Kenduri tomorrow?</b><div class="m" style="color:var(--muted)">'+(muted ? 'Reminders are off until '+(DIET.mute === today() ? 'tomorrow' : pd(DIET.mute).toLocaleDateString('en-MY', {weekday: 'long'}))+'.' : 'Mute reminders for a day. Streak won\'t break.')+'</div></div><button type="button" class="btn'+(muted ? '' : ' ghost')+'" style="white-space:nowrap;flex:none" data-dact="mute">'+(muted ? 'Unmute' : 'Mute 1 day')+'</button></div>'
@@ -2620,7 +2620,7 @@ function dChart(){ const w = dWeights(); if (w.length < 2) return '<p class="not
 function dProgress(){
  const lost = Math.max(0, dKg0() - dNow()), days = Math.max(1, -diff(DIET.start || today()) + 1), rate = lost / days * 7, wks = rate > 0 ? (dNow() - dGoal()) / rate : 0, at = dNow() - rate * dDays() / 7, logged = dDaysIn();
  let h = '<div class="dgrid3" style="margin-bottom:14px">' + dTile(dWon()+' / '+logged, 'days won', 'var(--card)') + dTile('−'+lost.toFixed(1)+' kg', (dKg0() ? lost / dKg0() * 100 : 0).toFixed(1)+'% of body', 'var(--card)', 'var(--sage)') + dTile(dStreak(), 'day streak · best '+dBest(), 'var(--card)') + '</div>';
- h += '<div class="card"><h3>Your diet days <a href="#plan" data-plan="calendar">Calendar</a></h3><p class="note" style="margin-top:0">Green ring = Menang, dashed = Hampir. Only you see them, on the family calendar too.</p>'
+ h += '<div class="card"><h3>Your diet days <a href="#plan" data-plan="calendar">Calendar</a></h3><p class="note" style="margin-top:0">Green ring = Eh, Easy!, dashed = Hampir. Only you see them, on the family calendar too.</p>'
   + '<div class="cal">' + ['M','T','W','T','F','S','S'].map(x => '<div class="dow">'+x+'</div>').join('') + (() => { const st = addDays(today(), -14 - ((pd(today()).getDay() + 6) % 7)); let c = ''; for (let i = 0; i < 21; i++) { const d = addDays(st, i), r = dRes(d); c += '<div class="dcal'+(d === today() ? ' today' : '')+'"><span class="dring '+dRing(r)+'">'+pd(d).getDate()+'</span></div>'; } return c; })() + '</div></div>';
  h += '<div class="card"><h3>Weight <span class="m">bold = 7-day average</span></h3>'+dChart()+(rate > 0 ? '<p class="note">At this pace: about '+at.toFixed(1)+' kg by '+esc(dEndName())+(wks > 0 ? ', and your goal of '+dGoal()+' kg in about '+Math.ceil(wks)+' weeks' : '')+'.</p>' : '')+'<button type="button" class="link" data-dact="logw">+ Weight</button></div>';
  const il = dInchLog();
@@ -2671,7 +2671,7 @@ function vDiet(){
  return segBar([['dtoday','Today'],['dprog','Progress'],['dchal','Challenge'],['dmeal','Makan apa?']], 'd' + DV.sub, 'data-dsub')
   + (DV.sub === 'prog' ? dProgress() : DV.sub === 'chal' ? dChallenge() : DV.sub === 'meal' ? dMeals() : dToday());
 }
-function dPick(r){ dSetLog(today(), {r}); dietSave(); toast(r === 'w' ? 'Menang! Green ring added to your calendar' : r === 'h' ? 'Hampir. Dashed ring on your calendar' : 'Logged. Tomorrow is a fresh day', {icon: 'ok'}); }
+function dPick(r){ dSetLog(today(), {r}); dietSave(); toast(r === 'w' ? 'Eh, Easy! Green ring added to your calendar' : r === 'h' ? 'Hampir. Dashed ring on your calendar' : 'Logged. Tomorrow is a fresh day', {icon: 'ok'}); }
 
 document.addEventListener('click', e => { const t = e.target.closest('[data-dsub],[data-dact],[data-dmenu],[data-dgo],[data-dset],[data-dcheck],[data-dquick],[data-ddel],[data-dchal],[data-dkcal],[data-ddish],[data-dlogdish],[data-dsave],[data-dchal-ok],[data-dchal-no],[data-dchal-del]'); if (!t) return; const d = t.dataset;
  if (d.dgo) { DV.sub = d.dgo; ui.plan = 'diet'; return; }
