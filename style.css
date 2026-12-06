@@ -444,3 +444,6 @@ body.onadmin #fab{display:none}
 .ktbar i{display:block;height:100%;border-radius:99px;background:var(--pandan)}
 .ktrial.soon{box-shadow:inset 0 0 0 2px var(--pandan)}
 .ktrial .kfoot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.kwperks{margin:0 0 10px;padding-left:18px;font-size:14px;line-height:1.45;color:var(--muted)}
+.kwperks li{margin:3px 0}
+.kwperks b{color:var(--ink)}

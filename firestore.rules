@@ -63,7 +63,7 @@ service cloud.firestore {
       allow get: if signedIn() && (em() == email || kitaAdmin());
       allow list: if kitaAdmin();
       allow create, update: if kitaAdmin() && email == email.lower()
-        && request.resource.data.keys().hasOnly(['by', 'at', 'note']) && request.resource.data.by == em();
+        && request.resource.data.keys().hasOnly(['by', 'at', 'note', 'phone', 'name']) && request.resource.data.by == em();
       allow delete: if kitaAdmin();
     }
 
