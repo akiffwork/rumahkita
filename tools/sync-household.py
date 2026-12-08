@@ -65,6 +65,10 @@ a = sub(a, "if (m) m.content = dark ? '#7f4a37' : '#c97a5b'; }", "if (m) m.conte
 a = sub(a, "Saved on this phone only.</p>' +", "Saved on this phone only.</p>' + kitaSchemeRow() +", label='scheme chips')
 # With nobody else in the home there is one "to" radio, and f.to is then that input, not a list.
 a = sub(a, "[...f.to]", "[...document.querySelectorAll('#sheetForm [name=to]')]", label='note to radios')
+# Events can span several days (From/To). Shared with the household app.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import period
+a = period.apply(a, sub)
 wr('app.js', a)
 
 # ---------- other files ----------
@@ -82,7 +86,7 @@ wr('index.html', i)
 w = rd('sw.js')
 # The cache name also changes when anything in kita/ changes, so phones pick up Rumah Kita-only updates.
 import hashlib
-kh = hashlib.sha1(''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(here, 'kita')))).encode()).hexdigest()[:6]
+kh = hashlib.sha1(''.join(open(os.path.join(here, 'kita', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(here, 'kita')))).encode() + open(os.path.join(here, 'tools', 'period.py'), 'rb').read() + open(os.path.abspath(__file__), 'rb').read()).hexdigest()[:6]
 w = re.sub(r"const V = 'rumah-v(\d+)';", lambda m: f"const V = 'rk-v{m.group(1)}-{kh}';", w)
 w = sub(w, "k.startsWith('rumah-')", "k.startsWith('rk-')")
 # GitHub Pages lets browsers keep files for 10 minutes; ask the server each time (a cheap 304 when unchanged)
